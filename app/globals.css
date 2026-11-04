@@ -327,8 +327,9 @@
   .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .line-clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
-  .video-player-container { @apply relative bg-black rounded-lg overflow-hidden; }
-  .video-player-container video { @apply w-full h-full object-contain; }
+  .video-player-container { @apply relative rounded-lg overflow-hidden; }
+  .video-player-container:fullscreen { @apply rounded-none bg-black; }
+  .video-player-container video { @apply block w-full h-full object-contain; }
 }
 
 @layer utilities {

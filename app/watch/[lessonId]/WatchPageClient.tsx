@@ -392,9 +392,8 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
       <main className="flex-1 flex min-h-0 flex-col lg:flex-row overflow-hidden relative">
         {/* Main Video/Content Area */}
         <div className="flex-1 lg:w-3/4 min-w-0 min-h-0 flex flex-col relative">
-          <div className="flex-1 min-h-0 relative bg-black">
-            {/* Video container with proper aspect ratio on mobile */}
-            <div className="w-full aspect-video lg:aspect-auto lg:h-full relative p-4 lg:p-6">
+          <div className="flex-1 min-h-0 relative">
+            <div className={isVideo ? 'w-full relative' : 'w-full aspect-video lg:aspect-auto lg:h-full relative p-4 lg:p-6'}>
               {videoPlayer}
               {quizContent}
               {nonVideoContent}
