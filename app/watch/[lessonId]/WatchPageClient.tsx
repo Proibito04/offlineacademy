@@ -5,6 +5,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { CourseActions } from '@/app/course/[slug]/CourseActions'
 import { VideoPlayer } from '@/components/VideoPlayer'
+import { LessonEndScreen } from '@/components/LessonEndScreen'
+import { saveProgressFn, markCompleteFn } from '@/lib/watch-progress'
 import { LessonMaterials, type LessonMaterial } from '@/components/LessonMaterials'
 import { courseFileUrl } from '@/lib/course-file-url'
 import { getLessonThumbnailUrl } from '@/lib/lesson-thumbnail'
@@ -123,29 +125,15 @@ const lessonTypeIcons: Record<string, React.ReactNode> = {
   OTHER: <FileText className="h-4 w-4 text-muted-foreground" />,
 }
 
-function saveProgressFn(lessonId: string, courseId: string, moduleId: string, position: number) {
-  return fetch('/api/progress', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ lessonId, courseId, moduleId, position, completed: false })
-  })
-}
-
-function markCompleteFn(lessonId: string, courseId: string, moduleId: string, position: number) {
-  return fetch('/api/progress', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ lessonId, courseId, moduleId, position, completed: true })
-  })
-}
-
-function VideoContent({ lesson, lessonProgress, onSave, onEnd, onTimeUpdate, seekRequest, playerType, poster }: {
+function VideoContent({ lesson, lessonProgress, onSave, onEnd, onComplete, renderEndScreen, onTimeUpdate, seekRequest, playerType, poster }: {
   poster: string
   playerType: VideoPlayerType
   lesson: { id: string; filePath: string; thumbnail: string | null; duration: number | null; subtitlePath: string | null; subtitles?: SubtitleTrackType[] }
   lessonProgress: { completed: boolean; position: number; lastWatched: string }
   onSave: (position: number) => void
-  onEnd: () => void
+  onEnd: (time: number) => void
+  onComplete: (time: number) => void
+  renderEndScreen: (onReplay: () => void) => React.ReactNode
   onTimeUpdate: (time: number) => void
   seekRequest: { time: number; nonce: number } | null
 }) {
@@ -175,6 +163,8 @@ function VideoContent({ lesson, lessonProgress, onSave, onEnd, onTimeUpdate, see
       onTimeUpdate={onTimeUpdate}
       onProgressSave={onSave}
       onEnded={onEnd}
+      onComplete={onComplete}
+      renderEndScreen={renderEndScreen}
       seekRequest={seekRequest}
       subtitles={subtitleTracks}
     />
@@ -308,24 +298,54 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
   const [currentTime, setCurrentTime] = useState(lesson.progress?.position || 0)
   const [bookmarkSeekRequest, setBookmarkSeekRequest] = useState<{ time: number; nonce: number } | null>(null)
 
+  const [savingCompletion, setSavingCompletion] = useState(false)
+  const [completionSaveFailed, setCompletionSaveFailed] = useState(false)
+  const completionSaveRef = React.useRef<Promise<void> | null>(null)
+  const activeLessonIdRef = React.useRef(lesson.id)
+  activeLessonIdRef.current = lesson.id
+
   const currentModule = course.modules.find(m => m.id === lesson.moduleId) || null
 
-  // Sync progress when initialData changes (e.g., after auto-next navigation)
+  // Sync completion changes made through the course sidebar.
   useEffect(() => {
     setLessonProgress(lesson.progress || { completed: false, position: 0, lastWatched: new Date().toISOString() })
   }, [lesson.id, lesson.progress])
 
+  useEffect(() => {
+    completionSaveRef.current = null
+    setSavingCompletion(false)
+    setCompletionSaveFailed(false)
+    setCurrentTime(lesson.progress?.completed ? 0 : lesson.progress?.position || 0)
+    setBookmarkSeekRequest(null)
+  }, [lesson.id])
+
   function onSave(position: number) {
+    setLessonProgress(p => ({ ...p, position, lastWatched: new Date().toISOString() }))
     saveProgressFn(lesson.id, course.id, lesson.moduleId, position)
-      .then(() => setLessonProgress(p => ({ ...p, position, lastWatched: new Date().toISOString() })))
       .catch(e => console.error('Failed to save progress:', e))
   }
 
-  function onEnd() {
-    markCompleteFn(lesson.id, course.id, lesson.moduleId, lesson.duration || 0)
-      .then(() => setLessonProgress(p => ({ ...p, completed: true, position: lesson.duration || 0 })))
-      .catch(e => console.error('Failed to mark complete:', e))
-    if (nextLesson) window.location.href = `/watch/${nextLesson.id}?course=${course.slug}`
+  function onComplete(position: number) {
+    if (lessonProgress.completed || completionSaveRef.current) return
+
+    setSavingCompletion(true)
+    setCompletionSaveFailed(false)
+    completionSaveRef.current = markCompleteFn(lesson.id, course.id, lesson.moduleId, position)
+      .then(() => {
+        if (activeLessonIdRef.current !== lesson.id) return
+        setLessonProgress(p => ({ ...p, completed: true }))
+        router.refresh()
+      })
+      .catch(e => {
+        if (activeLessonIdRef.current !== lesson.id) return
+        setCompletionSaveFailed(true)
+        console.error('Failed to mark complete:', e)
+      })
+      .finally(() => {
+        if (activeLessonIdRef.current !== lesson.id) return
+        completionSaveRef.current = null
+        setSavingCompletion(false)
+      })
   }
 
   const handlePrevLesson = useCallback(() => {
@@ -353,7 +373,21 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
       lesson={lesson}
       lessonProgress={lessonProgress}
       onSave={onSave}
-      onEnd={onEnd}
+      onComplete={onComplete}
+      onEnd={onComplete}
+      renderEndScreen={onReplay => (
+        <LessonEndScreen
+          title={lesson.title}
+          courseSlug={course.slug}
+          previousLessonId={prevLesson?.id}
+          nextLessonId={nextLesson?.id}
+          completed={lessonProgress.completed}
+          saving={savingCompletion}
+          saveFailed={completionSaveFailed}
+          onReview={onReplay}
+          onRetry={() => onComplete(currentTime)}
+        />
+      )}
       onTimeUpdate={setCurrentTime}
       seekRequest={bookmarkSeekRequest}
       poster={getLessonThumbnailUrl(lesson, course)}

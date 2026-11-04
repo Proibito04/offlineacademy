@@ -21,8 +21,10 @@ interface VideoPlayerProps {
   poster?: string
   subtitles?: VideoSubtitleTrack[]
   onTimeUpdate?: (time: number) => void
-  onEnded?: () => void
+  onComplete?: (time: number) => void
+  onEnded?: (time: number) => void
   onProgressSave?: (time: number) => void
+  renderEndScreen?: (onReplay: () => void) => React.ReactNode
   initialTime?: number
   autoPlay?: boolean
   seekRequest?: { time: number; nonce: number } | null
@@ -34,15 +36,20 @@ export function VideoPlayer({
   poster,
   subtitles,
   onTimeUpdate,
+  onComplete,
   onEnded,
   onProgressSave,
+  renderEndScreen,
   initialTime = 0,
   autoPlay = true,
   seekRequest = null,
 }: VideoPlayerProps) {
   const useNativeControls = playerType === 'native'
+  const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [hasEnded, setHasEnded] = useState(false)
+  const endScreenVisible = hasEnded && Boolean(renderEndScreen)
   const [currentTime, setCurrentTime] = useState(initialTime)
   const [duration, setDuration] = useState(0)
   const [volume, setVolume] = useState(1)
@@ -65,8 +72,23 @@ export function VideoPlayer({
   const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout>>()
   const progressSaveTimeoutRef = useRef<ReturnType<typeof setTimeout>>()
   const hasAutoPlayedRef = useRef(false)
+  const completionNotifiedRef = useRef(false)
+  const lastSeekNonceRef = useRef<number | null>(null)
+  const initialPlaybackRef = useRef({ src, position: initialTime, initialized: false })
+  if (initialPlaybackRef.current.src !== src) {
+    initialPlaybackRef.current = { src, position: initialTime, initialized: false }
+  }
 
   const formatTimeDisplay = (seconds: number) => formatTime(seconds)
+
+  useEffect(() => {
+    completionNotifiedRef.current = false
+    hasAutoPlayedRef.current = false
+    lastSeekNonceRef.current = null
+    setHasEnded(false)
+    // Metadata may already be available when React attaches its event handlers.
+    if (videoRef.current && videoRef.current.readyState >= 1) handleLoadedMetadata()
+  }, [src])
 
   useEffect(() => {
     if (autoPlay && videoRef.current && !hasAutoPlayedRef.current) {
@@ -84,7 +106,7 @@ export function VideoPlayer({
           })
       }
     }
-  }, [autoPlay])
+  }, [autoPlay, src])
 
   useEffect(() => {
     const video = videoRef.current
@@ -121,6 +143,20 @@ export function VideoPlayer({
     setShowControls(true)
     if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
     controlsTimeoutRef.current = setTimeout(() => setShowControls(false), 3000)
+  }, [])
+
+  const toggleFullscreen = useCallback(async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen()
+      return
+    }
+    const container = containerRef.current
+    if (!container) return
+    try {
+      await container.requestFullscreen({ navigationUI: 'hide' })
+    } catch {
+      await container.requestFullscreen()
+    }
   }, [])
 
   const togglePlay = useCallback(() => {
@@ -193,13 +229,13 @@ export function VideoPlayer({
   }, [duration, saveProgress])
 
   useEffect(() => {
-    if (useNativeControls) return
+    if (useNativeControls || endScreenVisible) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!videoRef.current) return
       const video = videoRef.current
 
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+      if (e.defaultPrevented || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
 
       switch (e.key) {
         case '?':
@@ -244,13 +280,8 @@ export function VideoPlayer({
           }
           break
         case 'f':
-          if (videoRef.current) {
-            if (!isFullscreen) {
-              videoRef.current.requestFullscreen()
-            } else {
-              document.exitFullscreen()
-            }
-          }
+          e.preventDefault()
+          void toggleFullscreen()
           break
         case 'p':
         case 'i':
@@ -299,22 +330,32 @@ export function VideoPlayer({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [useNativeControls, togglePlay, isMuted, isFullscreen, saveProgress, duration, seekToPercent, togglePictureInPicture, showShortcuts, isPiPActive])
+  }, [useNativeControls, endScreenVisible, togglePlay, isMuted, toggleFullscreen, saveProgress, duration, seekToPercent, togglePictureInPicture, showShortcuts, isPiPActive])
 
   const handleLoadedMetadata = () => {
-    if (videoRef.current) {
-      setDuration(videoRef.current.duration)
-      if (initialTime > 0) {
-        videoRef.current.currentTime = initialTime
+    const video = videoRef.current
+    if (!video) return
+    setDuration(Number.isFinite(video.duration) ? video.duration : 0)
+    const initialPlayback = initialPlaybackRef.current
+    if (!initialPlayback.initialized) {
+      initialPlayback.initialized = true
+      // Progress refreshes must not seek backward while playing or reviewing.
+      if (initialPlayback.position > 0 && Number.isFinite(video.duration)) {
+        video.currentTime = Math.min(initialPlayback.position, Math.max(0, video.duration - 0.1))
       }
     }
   }
 
   const handleTimeUpdate = () => {
-    if (videoRef.current) {
+    if (videoRef.current && videoRef.current.readyState >= 1 && !videoRef.current.error) {
       const time = videoRef.current.currentTime
       setCurrentTime(time)
       onTimeUpdate?.(time)
+      const videoDuration = videoRef.current.duration
+      if (!completionNotifiedRef.current && Number.isFinite(videoDuration) && videoDuration > 0 && time >= videoDuration * 0.98) {
+        completionNotifiedRef.current = true
+        onComplete?.(time)
+      }
       saveProgress(time)
     }
   }
@@ -333,10 +374,42 @@ export function VideoPlayer({
 
   const handleEnded = () => {
     setIsPlaying(false)
-    onEnded?.()
+    setHasEnded(true)
+    setShowShortcuts(false)
+    setShowSettingsMenu(false)
+    if (progressSaveTimeoutRef.current) clearTimeout(progressSaveTimeoutRef.current)
+    const time = videoRef.current?.currentTime
+    if (time != null && Number.isFinite(time)) {
+      setCurrentTime(time)
+      onTimeUpdate?.(time)
+      if (!completionNotifiedRef.current) {
+        completionNotifiedRef.current = true
+        onComplete?.(time)
+      }
+      onProgressSave?.(time)
+    }
+    // Native fullscreen displays only the video, so return to the end screen.
+    if (renderEndScreen && document.fullscreenElement === videoRef.current) {
+      void document.exitFullscreen().catch(() => {})
+    }
+    onEnded?.(time ?? 0)
   }
 
-  const handlePlay = () => setIsPlaying(true)
+  const handleReplay = () => {
+    const video = videoRef.current
+    if (!video) return
+    video.currentTime = 0
+    setCurrentTime(0)
+    onTimeUpdate?.(0)
+    setHasEnded(false)
+    saveProgress(0)
+    void video.play().catch(() => {})
+  }
+
+  const handlePlay = () => {
+    setIsPlaying(true)
+    setHasEnded(false)
+  }
 
   const handlePause = () => {
     setIsPlaying(false)
@@ -365,17 +438,11 @@ export function VideoPlayer({
   }, [playbackRate])
 
   useEffect(() => {
-    if (videoRef.current && initialTime > 0 && videoRef.current.readyState >= 1) {
-      videoRef.current.currentTime = initialTime
-      // Allow auto-play attempt again when seeking to saved position
-      hasAutoPlayedRef.current = false
-    }
-  }, [initialTime])
-
-  useEffect(() => {
-    if (!videoRef.current || !seekRequest) return
+    if (!videoRef.current || !seekRequest || lastSeekNonceRef.current === seekRequest.nonce) return
+    lastSeekNonceRef.current = seekRequest.nonce
 
     const nextTime = Math.max(0, seekRequest.time)
+    setHasEnded(false)
     videoRef.current.currentTime = nextTime
     setCurrentTime(nextTime)
     saveProgress(nextTime)
@@ -432,6 +499,7 @@ export function VideoPlayer({
 
   return (
     <div
+      ref={containerRef}
       className="video-player-container"
       onMouseMove={useNativeControls ? undefined : handleMouseMove}
       onMouseLeave={useNativeControls ? undefined : () => setShowControls(false)}
@@ -443,7 +511,7 @@ export function VideoPlayer({
           poster={poster}
           preload="metadata"
           playsInline
-          controls={useNativeControls}
+          controls={useNativeControls && !endScreenVisible}
           onLoadedMetadata={handleLoadedMetadata}
           onTimeUpdate={handleTimeUpdate}
           onDurationChange={handleDurationChange}
@@ -469,13 +537,19 @@ export function VideoPlayer({
         </video>
       </div>
 
-      {!useNativeControls && videoRef.current && videoRef.current.readyState < 2 && (
+      {endScreenVisible && (
+        <div className="absolute inset-0 z-30 overflow-y-auto bg-background">
+          {renderEndScreen?.(handleReplay)}
+        </div>
+      )}
+
+      {!endScreenVisible && !useNativeControls && videoRef.current && videoRef.current.readyState < 2 && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/50 z-10">
           <Loader2 className="h-8 w-8 text-primary animate-spin" />
         </div>
       )}
 
-      {!useNativeControls && <div
+      {!endScreenVisible && !useNativeControls && <div
         className={cn(
           'absolute bottom-0 left-0 right-0 p-3 bg-gradient-to-t from-black/90 to-transparent transition-opacity duration-200',
           showControls || isPlaying ? 'opacity-100' : 'opacity-0 pointer-events-none'
@@ -605,19 +679,7 @@ export function VideoPlayer({
               variant="ghost"
               size="icon"
               className="h-9 w-9 sm:h-10 sm:w-10 text-white hover:bg-white/20"
-              onClick={async () => {
-                if (videoRef.current) {
-                  if (!isFullscreen) {
-                    try {
-                      await videoRef.current.requestFullscreen({ navigationUI: 'hide' })
-                    } catch {
-                      videoRef.current.requestFullscreen()
-                    }
-                  } else {
-                    document.exitFullscreen()
-                  }
-                }
-              }}
+              onClick={toggleFullscreen}
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
             >
               {isFullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}

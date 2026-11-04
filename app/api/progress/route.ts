@@ -7,8 +7,8 @@ const progressSchema = z.object({
   lessonId: z.string(),
   courseId: z.string(),
   moduleId: z.string(),
-  position: z.number().min(0),
-  completed: z.boolean().default(false),
+  position: z.number().min(0).transform(Math.floor),
+  completed: z.boolean().optional(),
 })
 
 export async function POST(request: NextRequest) {
@@ -31,7 +31,8 @@ export async function POST(request: NextRequest) {
       },
       update: {
         position,
-        completed,
+        // A playback position save must not undo a previous completion.
+        ...(completed === undefined ? {} : { completed }),
         lastWatched: new Date(),
         courseId,
         moduleId,
@@ -42,7 +43,7 @@ export async function POST(request: NextRequest) {
         courseId,
         moduleId,
         position,
-        completed,
+        completed: completed ?? false,
         lastWatched: new Date(),
       },
     })

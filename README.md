@@ -94,7 +94,7 @@ DATABASE_URL=file:/tmp/offlineacademy-cover-test.db NODE_OPTIONS=--conditions=re
 
 - Browser-based playback for local video files.
 - Resume playback from the last watched position.
-- Track lesson progress automatically.
+- Track lesson progress automatically. Video lessons are marked complete at 98% of playback without interrupting the video. When playback ends, choose **Go to next lesson**, **Review lesson**, or **Previous lesson**; lessons never advance automatically.
 - Continue watching card for the most recent lesson.
 - Mobile-friendly controls and responsive layout.
 - Playback speed controls.
