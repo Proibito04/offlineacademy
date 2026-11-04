@@ -14,6 +14,7 @@ import Link from 'next/link'
 import { formatTime } from '@/lib/utils'
 import { useCourses } from '@/lib/hooks/useCourses'
 import { getCourseDisplayName } from '@/lib/course-display'
+import { LessonCover } from '@/components/LessonCover'
 
 export default function Dashboard() {
   const { 
@@ -80,18 +81,10 @@ export default function Dashboard() {
     fetchCompletedCourses()
   }, [])
 
-  const getVideoThumb = (lessonType: string, courseName: string) => {
-    const name = courseName.toLowerCase()
-    if (name.includes('linux') || name.includes('terraform')) return 'video-thumb-linux'
-    if (name.includes('code') || name.includes('program')) return 'video-thumb-code'
-    if (name.includes('automat') || name.includes('workflow')) return 'video-thumb-flow'
-    return 'video-thumb-presenter'
-  }
-
   if (loading) {
     return (
       <div className="min-h-screen bg-background">
-        <Header showSearchFilter={false} showScanButtons={true} coffeeUrl="https://ko-fi.com/nicetry247" />
+        <Header showSearchFilter={false} showScanButtons={true} />
         <main className="container mx-auto px-4 py-6">
           <div className="flex items-center justify-center min-h-[40vh]">
             <div className="flex flex-col items-center gap-4">
@@ -107,7 +100,7 @@ export default function Dashboard() {
   if (courses.length === 0) {
     return (
       <div className="min-h-screen bg-background">
-        <Header showSearchFilter={false} showScanButtons={true} coffeeUrl="https://ko-fi.com/nicetry247" />
+        <Header showSearchFilter={false} showScanButtons={true} />
         <main className="container mx-auto px-4 py-6">
           <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">
             <div className="mb-6 p-8 bg-muted/50 rounded-full glass-card">
@@ -115,7 +108,7 @@ export default function Dashboard() {
             </div>
             <h2 className="text-2xl font-bold mb-2">No courses found</h2>
             <p className="text-muted-foreground mb-6 max-w-md">
-              Add course folders to your <code className="bg-muted px-1.5 py-0.5 rounded">My_Courses/</code> directory, following the scan page folder structure, then scan to populate your library.
+              Add course folders to your configured courses directory, following the scan page folder structure, then scan to populate your library.
             </p>
             <Link href="/scan">
               <Button size="lg" className="gap-2 btn-premium-primary">
@@ -131,7 +124,7 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-background">
-      <Header showSearchFilter={false} showScanButtons={true} coffeeUrl="https://ko-fi.com/nicetry247" />
+      <Header showSearchFilter={false} showScanButtons={true} />
 
       {/* Stats Bar */}
       <div className="border-b border-white/5">
@@ -256,7 +249,7 @@ export default function Dashboard() {
               <div className="flex gap-4 pb-4 -mx-4 px-4" style={{ scrollSnapType: 'x mandatory' }} role="list">
                 {continueWatching.slice(0, 1).map((item, index) => {
                   const courseTitle = getCourseDisplayName(item.course)
-                  const thumbClass = getVideoThumb(item.lesson.type, courseTitle)
+                  const currentCourse = courses.find(course => course.slug === item.course.slug)
                   return (
                     <Link
                       key={item.lesson.id + '-' + index}
@@ -265,7 +258,7 @@ export default function Dashboard() {
                     >
                       <Card className="glass-card-elevated h-full overflow-hidden transition-all hover:glow-primary group">
                         <div className="relative aspect-video bg-muted overflow-hidden">
-                          <div className={'video-thumb ' + thumbClass + ' w-full h-full transition-transform duration-500 group-hover:scale-105'} />
+                          <LessonCover lesson={item.lesson} course={currentCourse || item.course} className="transition-transform duration-500 group-hover:scale-105" />
                           <div className="thumb-overlay">
                             <button className="play-button-glow" aria-label="Resume">
                               <Play className="h-8 w-8 ml-1" />

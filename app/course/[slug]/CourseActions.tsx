@@ -19,10 +19,14 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  ImagePlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
+import { getCourseDisplayName } from '@/lib/course-display'
+import { CoverEditor } from '@/components/CoverEditor'
+import { LessonNotifications } from '@/components/LessonNotifications'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,7 +40,8 @@ type CourseActionsProps = {
     id: string
     slug: string
     name: string
-    path: string
+    displayName?: string | null
+    thumbnail?: string | null
     favorited?: boolean
   }
   modules: any[]
@@ -44,6 +49,8 @@ type CourseActionsProps = {
 
 export function CourseActions({ course, modules }: CourseActionsProps) {
   const router = useRouter()
+  const [coverEditorOpen, setCoverEditorOpen] = React.useState(false)
+  const courseTitle = getCourseDisplayName(course)
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
   const [status, setStatus] = React.useState<{ kind: 'success' | 'error'; text: string } | null>(null)
@@ -53,6 +60,15 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
   const [quizStatus, setQuizStatus] = React.useState<'idle' | 'running' | 'success' | 'error'>('idle')
   const [quizMessage, setQuizMessage] = React.useState<string | null>(null)
   const [quizResults, setQuizResults] = React.useState<{ ok: number; skipped: number } | null>(null)
+
+  const copyCourseLink = async () => {
+    try {
+      await navigator.clipboard.writeText(new URL(`/course/${course.slug}`, window.location.origin).href)
+      setStatus({ kind: 'success', text: 'Course link copied' })
+    } catch {
+      setStatus({ kind: 'error', text: 'Could not copy the course link' })
+    }
+  }
 
   const refreshLibrary = async () => {
     router.refresh()
@@ -233,33 +249,29 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
   }
 
   return (
-    <header className="border-b bg-card/50 backdrop-blur-sm">
-      <div className="container mx-auto flex items-center justify-between gap-4 px-4 py-3">
-        <Link href="/" className="flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground">
-          <ArrowLeft className="h-5 w-5" />
+    <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur-sm">
+      <div className="flex h-16 items-center gap-3 px-4 lg:px-6">
+        <Link href="/" aria-label="Back to Library" className="flex shrink-0 items-center gap-2 text-muted-foreground transition-colors hover:text-foreground">
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           <span className="hidden sm:inline ml-1">Back to Library</span>
         </Link>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" className="gap-1">
-            <RotateCcw className="h-4 w-4" />
-            Rescan
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold sm:border-l sm:pl-4" title={courseTitle}>{courseTitle}</h1>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => setCoverEditorOpen(true)} aria-label="Change course cover">
+            <ImagePlus className="h-4 w-4" /><span className="hidden sm:inline">Cover</span>
           </Button>
-          <Button variant="outline" size="sm" className="gap-1">
-            <Share2 className="h-4 w-4" />
-            Share
+          <Button asChild variant="outline" size="sm" className="gap-2">
+            <Link href="/settings" aria-label="Settings">
+              <Settings className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Settings</span>
+            </Link>
           </Button>
-          <Link href="/settings">
-            <Button variant="ghost" size="sm" className="gap-1" aria-label="Settings">
-              <Settings className="h-4 w-4" />
-            </Button>
-          </Link>
-          <Link href="https://ko-fi.com/nicetry247" target="_blank" rel="noreferrer noopener" className="header-control p-1.5" aria-label="Support on Ko-fi">
-            <img src="/ko-fi-icon.gif" alt="Support on Ko-fi" className="h-8 w-8 object-contain" />
-          </Link>
+
+          <LessonNotifications />
 
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`${course.name} course actions`}>
+              <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`${courseTitle} course actions`}>
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="12" cy="5" r="1" />
                   <circle cx="12" cy="12" r="1" />
@@ -268,6 +280,19 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onSelect={() => setCoverEditorOpen(true)} className="gap-2"><ImagePlus className="h-4 w-4" />Change cover</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link href="/scan" className="gap-2">
+                  <RotateCcw className="h-4 w-4" />
+                  Rescan
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem className="gap-2" onSelect={copyCourseLink}>
+                <Share2 className="h-4 w-4" />
+                Copy course link
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={handleToggleFavorite} className="gap-2">
                 <Star className={course.favorited ? 'h-4 w-4 fill-amber-400 text-amber-400' : 'h-4 w-4'} />
                 {course.favorited ? 'Unpin favorite' : 'Pin favorite'}
@@ -352,9 +377,10 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {status ? <span className={`text-xs ${status.kind === 'success' ? 'text-primary' : 'text-destructive'}`}>{status.text}</span> : null}
         </div>
       </div>
+
+      {status && <p role="status" className={`px-4 py-2 text-sm ${status.kind === 'success' ? 'text-primary' : 'text-destructive'}`}>{status.text}</p>}
 
       {(quizStatus === 'success' || quizStatus === 'error') && quizMessage && (
         <div
@@ -387,6 +413,7 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
       )}
 
       {loading || quizStatus === 'running' ? <Progress value={70} className="h-1 rounded-none gradient-progress" /> : null}
+      <CoverEditor course={course} open={coverEditorOpen} onOpenChange={setCoverEditorOpen} onSaved={refreshLibrary} />
     </header>
   )
 }

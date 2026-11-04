@@ -10,6 +10,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { formatTime } from '@/lib/utils'
 import { getCourseDisplayName } from '@/lib/course-display'
+import { LessonCover } from '@/components/LessonCover'
 
 interface ContinueWatchingCardProps {
   item: {
@@ -17,6 +18,7 @@ interface ContinueWatchingCardProps {
       id: string
       title: string
       type: string
+      order?: number
       duration: number | null
       thumbnail: string | null
     }
@@ -27,6 +29,7 @@ interface ContinueWatchingCardProps {
     course: {
       name: string
       slug: string
+      thumbnail?: string | null
     }
     module: {
       name: string
@@ -42,15 +45,6 @@ export function ContinueWatchingCard({ item, index }: ContinueWatchingCardProps)
     ? Math.min(100, (progress.position / lesson.duration) * 100)
     : 0
 
-  // Determine video thumbnail style based on course/module
-  const getThumbClass = () => {
-    const name = (courseTitle + ' ' + module.name).toLowerCase()
-    if (name.includes('linux') || name.includes('terraform') || name.includes('shell')) return 'video-thumb-linux'
-    if (name.includes('code') || name.includes('program') || name.includes('javascript') || name.includes('python')) return 'video-thumb-code'
-    if (name.includes('automat') || name.includes('workflow') || name.includes('n8n')) return 'video-thumb-flow'
-    return 'video-thumb-presenter'
-  }
-
   return (
     <Link
       href={`/watch/${lesson.id}?course=${course.slug}`}
@@ -60,7 +54,7 @@ export function ContinueWatchingCard({ item, index }: ContinueWatchingCardProps)
       <Card className="glass-card-elevated h-full overflow-hidden transition-all hover:shadow-[0_0_30px_-10px_hsl(160_100%_42%_/_0.25)] group">
         {/* Video Thumbnail */}
         <div className="relative aspect-video bg-muted overflow-hidden">
-          <div className={`video-thumb ${getThumbClass()} w-full h-full transition-transform duration-500 group-hover:scale-[1.02]`} />
+          <LessonCover lesson={lesson} course={course} className="transition-transform duration-500 group-hover:scale-[1.02]" />
           
           {/* Duration badge */}
           {lesson.duration && (
@@ -118,6 +112,7 @@ interface ContinueWatchingSectionProps {
       id: string
       title: string
       type: string
+      order?: number
       duration: number | null
       thumbnail: string | null
     }

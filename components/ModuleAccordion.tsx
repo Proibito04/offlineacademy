@@ -11,7 +11,6 @@ import {
 } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import {
-  ChevronRight,
   Play,
   CheckCircle,
   CheckCircle2,
@@ -23,8 +22,11 @@ import {
   Loader2,
   Music,
   HelpCircle,
+  ImagePlus,
 } from 'lucide-react'
 import { cn, formatDuration, formatTime } from '@/lib/utils'
+import { LessonCover } from '@/components/LessonCover'
+import { CoverEditor, type CoverLesson } from '@/components/CoverEditor'
 
 interface ModuleAccordionProps {
   courseId: string
@@ -41,6 +43,8 @@ interface ModuleAccordionProps {
       type: string
       duration: number | null
       moduleId: string
+      filePath?: string | null
+      thumbnail?: string | null
       progress?: {
         completed: boolean
         position: number
@@ -50,6 +54,8 @@ interface ModuleAccordionProps {
   }>
   currentLessonId?: string
   courseSlug: string
+  courseName?: string
+  courseThumbnail?: string | null
   defaultOpenModuleId?: string | null
 }
 
@@ -82,8 +88,9 @@ async function saveProgress(payload: {
   }
 }
 
-export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId, defaultOpenModuleId }: ModuleAccordionProps) {
+export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId, courseName, courseThumbnail, defaultOpenModuleId }: ModuleAccordionProps) {
   const router = useRouter()
+  const [editingLesson, setEditingLesson] = React.useState<CoverLesson | null>(null)
   const [savingLessonIds, setSavingLessonIds] = React.useState<Record<string, boolean>>({})
   const [savingModuleIds, setSavingModuleIds] = React.useState<Record<string, boolean>>({})
 
@@ -186,6 +193,7 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
   }, [openModuleId])
 
   return (
+    <>
     <Accordion type="multiple" className="w-full" value={openModules} onValueChange={setOpenModules}>
       {modules.map((module) => {
         const completedCount = module.lessons.filter((lesson) => lesson.progress?.completed).length
@@ -196,13 +204,13 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
         return (
           <AccordionItem key={module.id} value={module.id}>
             <AccordionTrigger className="py-3 text-left font-medium hover:bg-accent rounded-lg px-2">
-              <div className="flex items-center gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-2 pr-2">
                 <span className="text-sm text-muted-foreground font-mono">
                   {String(module.order + 1).padStart(2, '0')}
                 </span>
-                <span className="flex-1">{module.name}</span>
+                <span className="min-w-0 flex-1 truncate" title={module.name}>{module.name}</span>
                 {isCurrentModule ? (
-                  <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                  <span className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs text-primary">
                     Now Playing
                   </span>
                 ) : (
@@ -210,27 +218,22 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
                     {completedCount}/{module.lessons.length}
                   </span>
                 )}
-                <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
               </div>
             </AccordionTrigger>
             <AccordionContent className="pt-0 pb-2">
-              <div className="space-y-3 pl-8 border-l border-border/50 ml-2">
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-white/5 bg-secondary/30 px-3 py-2">
-                  <div>
-                    <p className="text-sm font-medium">
-                      {completedCount} / {module.lessons.length} lessons done
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {allCompleted ? 'All lessons in this module are marked done.' : 'Mark the whole module done or clear it in one click.'}
-                    </p>
-                  </div>
+              <div className="space-y-2 pl-2 border-l border-border/50 ml-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary/30 px-2 py-2">
+                  <p className="text-xs text-muted-foreground">
+                    {completedCount}/{module.lessons.length} done
+                  </p>
                   <Button
                     type="button"
                     variant={allCompleted ? 'outline' : 'secondary'}
                     size="sm"
                     onClick={() => toggleModuleDone(module)}
                     disabled={isSavingModule}
-                    className="gap-2"
+                    className="h-8 gap-1.5 px-2 text-xs"
+                    aria-label={allCompleted ? 'Mark module incomplete' : 'Mark module done'}
                   >
                     {isSavingModule ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -239,7 +242,7 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
                     ) : (
                       <CheckCircle2 className="h-4 w-4" />
                     )}
-                    {allCompleted ? 'Mark module incomplete' : 'Mark module done'}
+                    {allCompleted ? 'Clear completion' : 'Mark all done'}
                   </Button>
                 </div>
 
@@ -268,18 +271,8 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
                         href={watchHref}
                         className="flex flex-1 min-w-0 items-start gap-3"
                       >
-                        <div className="flex items-center gap-2 shrink-0 pt-0.5">
-                          <span className="text-xs text-muted-foreground font-mono w-6 text-right">
-                            {String(lesson.order + 1).padStart(2, '0')}
-                          </span>
-
-                          {isCompleted ? (
-                            <CheckCircle className="h-4 w-4 text-green-400 shrink-0" />
-                          ) : hasProgress ? (
-                            <Clock className="h-4 w-4 text-yellow-400 shrink-0" />
-                          ) : (
-                            <Play className="h-4 w-4 text-muted-foreground/50 shrink-0" />
-                          )}
+                        <div className="relative mt-0.5 h-10 w-16 shrink-0 overflow-hidden rounded-md bg-muted">
+                          <LessonCover lesson={lesson} course={{ name: courseName || courseSlug, thumbnail: courseThumbnail }} />
                         </div>
 
                         <div className="flex-1 min-w-0">
@@ -319,12 +312,13 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
                         </div>
                       </Link>
 
+                      <Button type="button" variant="ghost" size="icon" className="mt-0.5 h-8 w-8 shrink-0 text-muted-foreground" onClick={() => setEditingLesson(lesson)} aria-label={`Change cover for ${lesson.title}`} title="Change lesson cover"><ImagePlus className="h-4 w-4" /></Button>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
                         className={cn(
-                          'mt-0.5 h-9 w-9 shrink-0 rounded-full',
+                          'mt-0.5 h-8 w-8 shrink-0 rounded-full',
                           isCompleted ? 'text-green-400 hover:text-green-300 hover:bg-green-500/10' : 'text-muted-foreground hover:text-foreground hover:bg-accent'
                         )}
                         onClick={() => toggleLessonDone({
@@ -357,5 +351,7 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
         )
       })}
     </Accordion>
+    {editingLesson && <CoverEditor course={{ name: courseName || courseSlug, slug: courseSlug, thumbnail: courseThumbnail }} lesson={editingLesson} open onOpenChange={open => { if (!open) setEditingLesson(null) }} onSaved={() => router.refresh()} />}
+    </>
   )
 }

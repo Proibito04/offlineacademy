@@ -1,7 +1,7 @@
-// OfflineAcademy Service Worker v4 — Offline support without stale Next.js dev chunks
+// OfflineAcademy Service Worker v7 — Keep API requests live and failures readable
 // Logs to console so you can verify it's controlling the page
 
-const CACHE = "oa-v6"
+const CACHE = "oa-v7"
 const ASSETS = [
   '/',
   '/site.webmanifest',
@@ -19,18 +19,30 @@ self.addEventListener('activate', e => {
   console.log('[SW] Activating')
   e.waitUntil(
     caches.keys().then(keys => 
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
-    )
+      Promise.all(keys.filter(k => k.startsWith('oa-') && k !== CACHE).map(k => caches.delete(k)))
+    ).then(() => self.clients.claim())
   )
-  self.clients.claim()
 })
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)
   console.log('[SW] Fetch:', url.pathname)
 
+  // Settings and scan results must never come from an old offline cache.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
+    e.respondWith(fetch(e.request, { cache: 'no-store' }).catch(() => new Response(
+      JSON.stringify({ error: 'Cannot reach OfflineAcademy. Check that the server is running, then try again.', offline: true, success: false }),
+      { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
+    )))
+    return
+  }
+
+  // Cache Storage only supports GET requests.
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return
+
   // Never cache Next.js runtime/dev chunks or HMR/RSC payloads. Stale chunks can keep old runtime errors alive.
   if (
+    url.pathname === '/sw.js' ||
     url.pathname.startsWith('/_next/') ||
     url.pathname === '/__nextjs_original-stack-frame' ||
     url.pathname === '/__nextjs_launch-editor'
@@ -57,12 +69,6 @@ self.addEventListener('fetch', e => {
     return
   }
 
-  // API — network first, allow offline failure
-  if (url.pathname.startsWith('/api/')) {
-    e.respondWith(networkFirst(e.request).catch(() => new Response('{"offline":true}', {status:503, headers:{'Content-Type':'application/json'}})))
-    return
-  }
-
   // Default: network first
   e.respondWith(networkFirst(e.request))
 })
@@ -73,7 +79,7 @@ async function cacheFirst(req) {
   if (cached) return cached
   try {
     const res = await fetch(req)
-    if (res.ok) cache.put(req, res.clone())
+    if (res.ok) await cache.put(req, res.clone()).catch(() => {})
     return res
   } catch {
     return new Response('', {status:504})
@@ -84,7 +90,7 @@ async function networkFirst(req) {
   const cache = await caches.open(CACHE)
   try {
     const res = await fetch(req)
-    if (res.ok) cache.put(req, res.clone())
+    if (res.ok) await cache.put(req, res.clone()).catch(() => {})
     return res
   } catch {
     const cached = await cache.match(req)
@@ -102,4 +108,4 @@ self.addEventListener('message', e => {
   }
 })
 
-console.log('[SW] Loaded - version 4')
+console.log('[SW] Loaded - version 7')

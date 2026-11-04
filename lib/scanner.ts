@@ -11,65 +11,12 @@ import { getLocalCourseThumbnailPath, ensurePublicThumbnail } from '@/lib/course
 import { buildSubtitleTrackMap } from '@/lib/subtitles'
 import { writeFile, mkdir } from 'fs/promises'
 import { existsSync } from 'fs'
+import { getCoursesRootPath } from '@/lib/course-settings'
+import { discoverCourseLayout, type DiscoveredModule } from '@/lib/course-layout'
+import { saveImportedLesson } from '@/lib/lesson-import'
+import { hasCustomCourseCover } from '@/lib/course-cover'
 
-// Natural sort: handles "1", "2", "10" correctly (not "1", "10", "2")
-function naturalSort(a: string, b: string): number {
-  const re = /(\d+)|(\D+)/g
-  const aParts = a.match(re) || []
-  const bParts = b.match(re) || []
-
-  for (let i = 0; i < Math.max(aParts.length, bParts.length); i++) {
-    const aPart = aParts[i] || ''
-    const bPart = bParts[i] || ''
-    const aNum = parseInt(aPart, 10)
-    const bNum = parseInt(bPart, 10)
-    if (!isNaN(aNum) && !isNaN(bNum)) {
-      if (aNum !== bNum) return aNum - bNum
-    } else {
-      const cmp = aPart.localeCompare(bPart)
-      if (cmp !== 0) return cmp
-    }
-  }
-  return 0
-}
-
-const VIDEO_EXTENSIONS = new Set(['.mp4', '.mkv', '.webm', '.mov', '.avi', '.m4v', '.flv', '.wmv'])
-
-async function directoryContainsVideo(dirPath: string, depth = 2): Promise<boolean> {
-  if (depth <= 0) return false
-  try {
-    const entries = await readdir(dirPath, { withFileTypes: true })
-    for (const entry of entries) {
-      if (entry.isFile() && !entry.name.startsWith('.')) {
-        if (VIDEO_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
-          return true
-        }
-      } else if (entry.isDirectory() && !entry.name.startsWith('.')) {
-        if (await directoryContainsVideo(join(dirPath, entry.name), depth - 1)) {
-          return true
-        }
-      }
-    }
-  } catch {
-    // ignore unreadable paths
-  }
-  return false
-}
-
-async function getCoursesRoot(): Promise<string> {
-  try {
-    const setting = await prisma.setting.findUnique({
-      where: { key: 'coursesRoot' },
-    })
-    return setting?.value || './My_Courses'
-  } catch {
-    return './My_Courses'
-  }
-}
-
-export async function getCoursesRootPath(): Promise<string> {
-  return getCoursesRoot()
-}
+export { getCoursesRootPath } from '@/lib/course-settings'
 
 /**
  * Download and save course thumbnail locally
@@ -325,7 +272,7 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
   }
 
   try {
-    const coursesRoot = await getCoursesRoot()
+    const coursesRoot = await getCoursesRootPath()
     const rootStat = await stat(coursesRoot).catch(() => null)
     if (!rootStat || !rootStat.isDirectory()) {
       result.errors.push('Courses root directory not found: ' + coursesRoot)
@@ -345,15 +292,17 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
     const courseDirs = await readdir(coursesRoot, { withFileTypes: true })
     let courses = courseDirs.filter(d => d.isDirectory() && !d.name.startsWith('.') && !hiddenCourseSlugs.has(slugify(d.name)))
 
-    // Strict: ignore folders that don't contain any video files
+    // Discover content before changing the database; nested and flat courses share one model.
+    const layouts = new Map<string, Awaited<ReturnType<typeof discoverCourseLayout>>>()
     const strictCourses: typeof courses = []
     for (const courseDir of courses) {
       const coursePath = join(coursesRoot, courseDir.name)
-      const hasVideo = await directoryContainsVideo(coursePath, 3)
-      if (hasVideo) {
+      const layout = await discoverCourseLayout(coursePath)
+      layouts.set(courseDir.name, layout)
+      if (layout.modules.length) {
         strictCourses.push(courseDir)
       } else {
-        result.errors.push(`Skipping empty/non-video course folder: ${courseDir.name}`)
+        result.errors.push(`Skipping empty course folder: ${courseDir.name}`)
       }
     }
     courses = strictCourses
@@ -415,8 +364,13 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
         await applyCourseMetadata(course.id, courseJsonMetadata.metadata, `course-json:${courseJsonMetadata.fileName}`)
       }
 
-      await scanModules(course.id, coursePath, courseSlug, coursesRoot, result, courseMetadata, maxModulesPerCourse, maxLessonsPerCourse, autoFetchQuizzes, quizApiSource)
+      const layout = layouts.get(courseDir.name)!
+      if (layout.title) await applyCourseMetadata(course.id, { title: layout.title }, 'course-manifest')
+      await scanModules(course.id, coursePath, courseSlug, coursesRoot, result, layout.modules, maxModulesPerCourse, maxLessonsPerCourse, autoFetchQuizzes, quizApiSource)
       
+      // User-selected covers take priority over images discovered during a scan.
+      if (hasCustomCourseCover(existingCourseMap.get(courseSlug) || { slug: courseSlug })) continue
+
       // Step 1: Local image scanner - check course folder root for cover/thumbnail images
       const localThumbPath = await getLocalCourseThumbnailPath(coursePath)
       let finalThumbnail: string | null = null
@@ -480,58 +434,41 @@ async function scanModules(
   courseSlug: string,
   coursesRoot: string,
   result: ScanResult,
-  courseMetadata: CourseMetadata | null,
+  modules: DiscoveredModule[],
   maxModulesPerCourse: number,
   maxLessonsPerCourse: number,
   autoFetchQuizzes: boolean,
   quizApiSource: 'the-trivia-api' | 'quizapi'
 ) {
   try {
-    const entries = await readdir(coursePath, { withFileTypes: true })
-    const moduleDirs = entries.filter(e => e.isDirectory() && !e.name.startsWith('.')).sort((a, b) => naturalSort(a.name, b.name))
-
-    // Get existing modules in one query
-    const existingModules = await prisma.module.findMany({
-      where: { courseId },
-      select: { id: true, slug: true, name: true }
-    })
-    const existingModuleMap = new Map(existingModules.map(m => [m.slug, m]))
-
-    // Batch upsert modules
-    const moduleUpserts = moduleDirs
-      .slice(0, maxModulesPerCourse)
-      .map((moduleDir, index) => ({
-        where: { courseId_slug: { courseId, slug: slugify(moduleDir.name) } },
-        update: { name: moduleDir.name, order: index },
-        create: { name: moduleDir.name, slug: slugify(moduleDir.name), order: index, courseId },
-      }))
-
-    if (moduleUpserts.length > 0) {
-      await prisma.$transaction(
-        moduleUpserts.map(upsert => prisma.module.upsert(upsert))
-      )
+    const existing = await prisma.module.findMany({ where: { courseId }, select: { slug: true } })
+    const existingSlugs = new Set(existing.map(module => module.slug))
+    for (const [index, discovered] of Array.from(modules.slice(0, maxModulesPerCourse).entries())) {
+      const data = {
+        name: discovered.name,
+        order: index,
+        directory: relative(coursePath, discovered.directory).replace(/\\/g, '/'),
+      }
+      const module = await prisma.module.upsert({
+        where: { courseId_slug: { courseId, slug: discovered.slug } },
+        update: data,
+        create: { ...data, slug: discovered.slug, courseId },
+      })
+      if (existingSlugs.has(discovered.slug)) result.modulesUpdated++
+      else result.modulesCreated++
+      await scanLessons(courseId, module.id, discovered, coursesRoot, result, maxLessonsPerCourse, autoFetchQuizzes, quizApiSource)
     }
-
-    // Get updated modules
-    const updatedModules = await prisma.module.findMany({
-      where: { courseId, slug: { in: moduleUpserts.map(u => u.where.courseId_slug.slug) } },
-      select: { id: true, slug: true, name: true }
-    })
-    const moduleMap = new Map(updatedModules.map(m => [m.slug, m]))
-
-    // Process modules and scan lessons
-    for (const moduleDir of moduleDirs.slice(0, maxModulesPerCourse)) {
-      const moduleSlug = slugify(moduleDir.name)
-      const module = moduleMap.get(moduleSlug)
-      if (!module) continue
-
-      const existingModule = existingModuleMap.get(moduleSlug)
-      if (!existingModule) result.modulesCreated++
-      else result.modulesUpdated++
-
-      // Scan lessons in this module
-      await scanLessons(courseId, module.id, join(coursePath, moduleDir.name), coursesRoot, result, maxLessonsPerCourse, autoFetchQuizzes, quizApiSource)
-    }
+    // Retire unviewed metadata/pages that older scanners exposed as separate lessons.
+    const contentPaths = modules.flatMap(module => module.lessons)
+      .flatMap(lesson => lesson.contentPath ? [relative(coursesRoot, lesson.contentPath).replace(/\\/g, '/')] : [])
+    await prisma.lesson.deleteMany({ where: {
+      module: { courseId },
+      OR: [{ fileName: 'lesson.json' }, { filePath: { in: contentPaths } }],
+      progress: { none: {} }, bookmarks: { none: {} }, quizAttempts: { none: {} }, quiz: null,
+    } })
+    await prisma.module.deleteMany({ where: {
+      courseId, lessons: { none: {} }, progress: { none: {} }, bookmarks: { none: {} },
+    } })
   } catch (error) {
     result.errors.push('Failed to scan modules for course ' + courseSlug + ': ' + error)
   }
@@ -540,13 +477,14 @@ async function scanModules(
 async function scanLessons(
   courseId: string,
   moduleId: string,
-  modulePath: string,
+  discovered: DiscoveredModule,
   coursesRoot: string,
   result: ScanResult,
   maxLessonsPerCourse: number,
   autoFetchQuizzes: boolean,
   quizApiSource: 'the-trivia-api' | 'quizapi'
 ) {
+  const modulePath = discovered.directory
   try {
     const moduleJsonMetadata = await readCourseMetadataFile(modulePath)
     if (moduleJsonMetadata) {
@@ -566,53 +504,27 @@ async function scanLessons(
       })
     }
 
-    const entries = await readdir(modulePath, { withFileTypes: true })
-    const files = entries
-      .filter(e => e.isFile() && !e.name.startsWith('.'))
-      .sort((a, b) => naturalSort(a.name, b.name))
+    const selectedFiles = discovered.lessons.slice(0, maxLessonsPerCourse)
+    const subtitleMaps = new Map<string, ReturnType<typeof buildSubtitleTrackMap>>()
+    for (const directory of Array.from(new Set(selectedFiles.map(file => dirname(file.filePath))))) {
+      const entries = await readdir(directory, { withFileTypes: true })
+      const files = entries.filter(entry => entry.isFile()).map(entry => entry.name)
+      subtitleMaps.set(directory, buildSubtitleTrackMap(
+        files.filter(name => !['.srt', '.vtt'].includes(extname(name).toLowerCase())),
+        files.filter(name => ['.srt', '.vtt'].includes(extname(name).toLowerCase())),
+        name => relative(coursesRoot, join(directory, name)).replace(/\\/g, '/')
+      ))
+    }
 
-    const subtitleFiles = files.filter(file => ['srt', 'vtt'].includes(extname(file.name).slice(1).toLowerCase()))
-
-    // Filter files to only include supported lesson types. Subtitle files are attached to videos, not created as lessons.
-    const supportedFiles = files.filter(file => {
-      if (file.name === 'quiz_cache.json' || isMetadataFileName(file.name)) {
-        return false
-      }
-
-      const mimeType = getMimeType(file.name)
-      const lessonType = getLessonType(mimeType)
-      if (lessonType === 'OTHER' && !['json', 'txt'].includes(extname(file.name).slice(1).toLowerCase())) {
-        return false
-      }
-      if (['srt', 'vtt'].includes(extname(file.name).slice(1).toLowerCase())) {
-        return false
-      }
-      return true
-    })
-
-    const selectedFiles = supportedFiles.slice(0, maxLessonsPerCourse)
-    const subtitleMap = buildSubtitleTrackMap(
-      selectedFiles.map(file => file.name),
-      subtitleFiles.map(file => file.name),
-      (fileName) => relative(coursesRoot, join(modulePath, fileName)).replace(/\\/g, '/')
-    )
-
-    // Get existing lessons in one query
-    const existingLessons = await prisma.lesson.findMany({
-      where: { moduleId },
-      select: { id: true, slug: true }
-    })
-    const existingLessonMap = new Map(existingLessons.map(l => [l.slug, l]))
-
-    const lessonRecords: Array<{ slug: string; baseName: string }> = []
+    const lessonRecords: Array<{ slug: string; baseName: string; created: boolean }> = []
 
     for (let index = 0; index < selectedFiles.length; index += 1) {
       const file = selectedFiles[index]
-      const relativePath = relative(coursesRoot, join(modulePath, file.name)).replace(/\\/g, '/')
-      const mimeType = getMimeType(file.name)
+      const relativePath = relative(coursesRoot, file.filePath).replace(/\\/g, '/')
+      const mimeType = getMimeType(file.filePath)
       const lessonType = getLessonType(mimeType)
-      const baseName = basename(file.name, extname(file.name))
-      const baseSlug = slugify(baseName)
+      const baseName = basename(file.filePath, extname(file.filePath))
+      const baseSlug = file.slug || slugify(baseName)
 
       let lessonSlug = baseSlug
       if (moduleSeenSlugs.has(lessonSlug)) {
@@ -626,38 +538,31 @@ async function scanLessons(
       }
       moduleSeenSlugs.add(lessonSlug)
 
-      const subtitleTracks = subtitleMap.get(baseName) || []
+      const subtitleTracks = subtitleMaps.get(dirname(file.filePath))?.get(baseName) || []
       const defaultSubtitle = subtitleTracks.find(track => track.isDefault) || subtitleTracks[0] || null
 
-      const lesson = await prisma.lesson.upsert({
-        where: { moduleId_slug: { moduleId, slug: lessonSlug } },
-        update: {
-          title: baseName,
-          order: index,
-          filePath: relativePath,
-          fileName: file.name,
-          mimeType,
-          type: lessonType,
-          duration: null,
-          thumbnail: null,
-          subtitlePath: defaultSubtitle?.src || null,
-        },
-        create: {
-          title: baseName,
-          slug: lessonSlug,
-          order: index,
-          filePath: relativePath,
-          fileName: file.name,
-          mimeType,
-          type: lessonType,
-          duration: null,
-          thumbnail: null,
-          subtitlePath: defaultSubtitle?.src || null,
-          moduleId,
-        },
+      const { lesson, created } = await saveImportedLesson(courseId, {
+        title: file.title,
+        slug: lessonSlug,
+        order: index,
+        filePath: relativePath,
+        fileName: basename(file.filePath),
+        mimeType,
+        type: lessonType,
+        contentPath: file.contentPath ? relative(coursesRoot, file.contentPath).replace(/\\/g, '/') : null,
+        subtitlePath: defaultSubtitle?.src || null,
+        moduleId,
       })
 
       await prisma.$transaction([
+        prisma.lessonResource.deleteMany({ where: { lessonId: lesson.id } }),
+        ...file.resources.map((path, order) => prisma.lessonResource.create({ data: {
+          lessonId: lesson.id,
+          title: basename(path),
+          filePath: relative(coursesRoot, path).replace(/\\/g, '/'),
+          mimeType: getMimeType(path),
+          order,
+        } })),
         prisma.subtitleTrack.deleteMany({ where: { lessonId: lesson.id } }),
         ...subtitleTracks.map(track => prisma.subtitleTrack.create({
           data: {
@@ -671,13 +576,13 @@ async function scanLessons(
         })),
       ])
 
-      lessonRecords.push({ slug: lessonSlug, baseName })
+      lessonRecords.push({ slug: lessonSlug, baseName, created })
     }
 
     const moduleShouldSkipQuiz = await shouldSkipQuizGeneration(modulePath, basename(modulePath))
 
     // Update counts for non-quiz lessons first
-    const newLessons = lessonRecords.filter(record => !existingLessonMap.has(record.slug))
+    const newLessons = lessonRecords.filter(record => record.created)
     result.lessonsCreated += newLessons.length
     result.lessonsUpdated += lessonRecords.length - newLessons.length
 

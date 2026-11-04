@@ -127,7 +127,7 @@ export async function GET(request: NextRequest) {
         ...course,
         _count: { ...course._count, lessons: totalLessons },
         progress: { completedLessons, totalLessons, percentage, lastWatched },
-        thumbnail: await getLocalThumbnailUrl(course.slug) ?? null,
+        thumbnail: course.thumbnail ?? await getLocalThumbnailUrl(course.slug),
         description: course.description,
         tags: course.courseTags.map((connection) => connection.tag),
       }

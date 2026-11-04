@@ -3,6 +3,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        LOCAL_UID: ${LOCAL_UID:?Run ./docker-up.sh to detect your user ID}
+        LOCAL_GID: ${LOCAL_GID:?Run ./docker-up.sh to detect your group ID}
+    user: "${LOCAL_UID:?Run ./docker-up.sh}:${LOCAL_GID:?Run ./docker-up.sh}"
     container_name: offlineacademy
     restart: unless-stopped
     ports:
@@ -19,7 +23,15 @@ services:
       NEXT_PUBLIC_APP_URL: http://localhost:6969
     volumes:
       # Course folders stay on the host and are mounted into the container.
-      - ./My_Courses:/app/My_Courses
+      - type: bind
+        source: ./My_Courses
+        target: /app/My_Courses
+        bind:
+          create_host_path: false
 
       # Directory-based database persistence. The container creates dev.db inside this folder.
-      - ./prisma_data:/app/prisma/data
+      - type: bind
+        source: ./prisma_data
+        target: /app/prisma/data
+        bind:
+          create_host_path: false

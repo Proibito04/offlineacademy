@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { existsSync, statSync, createReadStream } from 'fs'
-import { readFile } from 'fs/promises'
-import { join, resolve } from 'path'
+import { readFile, realpath } from 'fs/promises'
+import { basename, join, resolve, sep } from 'path'
 import { getCoursesRootPath } from '@/lib/scanner'
 import { convertSrtToVtt } from '@/lib/subtitles'
 
@@ -18,7 +18,7 @@ export async function GET(
     const requestedPath = resolve(join(coursesRoot, filePath))
     
     // Prevent directory traversal
-    if (!requestedPath.startsWith(coursesRoot)) {
+    if (!requestedPath.startsWith(coursesRoot + sep)) {
       return new NextResponse('Forbidden', { status: 403 })
     }
     
@@ -44,6 +44,9 @@ export async function GET(
       }
     }
     
+    const realRoot = await realpath(coursesRoot)
+    const realFile = await realpath(actualPath)
+    if (!realFile.startsWith(realRoot + sep)) return new NextResponse('Forbidden', { status: 403 })
     const stats = statSync(actualPath)
     
     // Don't serve directories
@@ -62,6 +65,9 @@ export async function GET(
       webm: 'video/webm',
       mov: 'video/quicktime',
       avi: 'video/x-msvideo',
+      m4v: 'video/mp4',
+      flv: 'video/x-flv',
+      wmv: 'video/x-ms-wmv',
       mp3: 'audio/mpeg',
       wav: 'audio/wav',
       m4a: 'audio/mp4',
@@ -81,75 +87,62 @@ export async function GET(
     }
     const contentType = mimeTypes[actualExt || ''] || 'application/octet-stream'
 
-    // Browsers expect WebVTT for <track>. Serve .srt subtitles as converted WebVTT.
-    if (actualExt === 'srt') {
-      const srtContent = await readFile(actualPath, 'utf8')
-      const vttContent = convertSrtToVtt(srtContent)
+    const download = request.nextUrl.searchParams.get('download') === '1'
+    const filename = basename(actualPath)
+    const disposition = (name: string, forceDownload = download) => {
+      const fallback = name.replace(/[^\x20-\x7e]|["\\]/g, '_')
+      const encoded = encodeURIComponent(name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase())
+      return `${forceDownload ? 'attachment' : 'inline'}; filename="${fallback}"; filename*=UTF-8''${encoded}`
+    }
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-cache',
+      'Content-Disposition': disposition(filename),
+      'X-Content-Type-Options': 'nosniff',
+    }
+    if (actualExt === 'html' || actualExt === 'htm') {
+      headers['Content-Security-Policy'] = "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads; script-src 'none'; object-src 'none'; base-uri 'self'"
+    }
+
+    // Browsers expect WebVTT for <track>; explicit downloads retain the source SRT.
+    if (actualExt === 'srt' && !download) {
+      const vttContent = convertSrtToVtt(await readFile(actualPath, 'utf8'))
       return new NextResponse(vttContent, {
-        status: 200,
         headers: {
+          ...headers,
           'Content-Length': Buffer.byteLength(vttContent, 'utf8').toString(),
           'Content-Type': 'text/vtt; charset=utf-8',
-          'Cache-Control': 'no-cache',
-          'Content-Disposition': `inline; filename="${actualPath.split('/').pop()?.replace(/\.srt$/i, '.vtt')}"`,
-          'X-Content-Type-Options': 'nosniff',
+          'Content-Disposition': disposition(filename.replace(/\.srt$/i, '.vtt')),
         },
       })
     }
-    
-    // Handle range requests (video seeking)
+
     if (range) {
-      const parts = range.replace(/bytes=/, '').split('-')
-      const start = parseInt(parts[0], 10)
-      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1
-      const chunkSize = end - start + 1
-      
-      if (start >= fileSize || end >= fileSize) {
-        return new NextResponse(null, {
-          status: 416,
-          headers: { 'Content-Range': `bytes */${fileSize}` },
-        })
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range)
+      let start = match?.[1] ? Number(match[1]) : 0
+      let end = match?.[2] ? Number(match[2]) : fileSize - 1
+      if (match && !match[1] && match[2]) {
+        start = Math.max(0, fileSize - Number(match[2]))
+        end = fileSize - 1
       }
-      
-      const stream = createReadStream(actualPath, { start, end })
-      
-      // Set Content-Disposition to inline for previewable file types
-      const previewableTypes = ['pdf', 'markdown', 'html', 'plain', 'json', 'vtt', 'srt']
-      const isPreviewable = previewableTypes.some(t => contentType.includes(t))
-      const contentDisposition = isPreviewable ? 'inline' : 'attachment'
-      
-      return new NextResponse(stream as any, {
+      if (!match || (!match[1] && !match[2]) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)
+        || start >= fileSize || end < start) {
+        return new NextResponse(null, { status: 416, headers: { 'Content-Range': `bytes */${fileSize}` } })
+      }
+      end = Math.min(end, fileSize - 1)
+      return new NextResponse(createReadStream(actualPath, { start, end }) as any, {
         status: 206,
         headers: {
+          ...headers,
           'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-          'Accept-Ranges': 'bytes',
-          'Content-Length': chunkSize.toString(),
-          'Content-Type': contentType,
-          'Cache-Control': 'public, max-age=31536000, immutable',
-          'Content-Disposition': `${contentDisposition}; filename="${actualPath.split('/').pop()}"`,
-          'X-Content-Type-Options': 'nosniff',
+          'Content-Length': String(end - start + 1),
         },
       })
     }
-    
-    // Full file response
-    const stream = createReadStream(actualPath)
-    
-    // Set Content-Disposition to inline for previewable file types
-    const previewableTypes = ['pdf', 'markdown', 'html', 'plain', 'json', 'vtt', 'srt']
-    const isPreviewable = previewableTypes.some(t => contentType.includes(t))
-    const contentDisposition = isPreviewable ? 'inline' : 'attachment'
-    
-    return new NextResponse(stream as any, {
-      status: 200,
-      headers: {
-        'Content-Length': fileSize.toString(),
-        'Content-Type': contentType,
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': 'public, max-age=31536000, immutable',
-        'Content-Disposition': `${contentDisposition}; filename="${actualPath.split('/').pop()}"`,
-        'X-Content-Type-Options': 'nosniff',
-      },
+
+    return new NextResponse(createReadStream(actualPath) as any, {
+      headers: { ...headers, 'Content-Length': String(fileSize) },
     })
   } catch (error) {
     console.error('File serve error:', error)

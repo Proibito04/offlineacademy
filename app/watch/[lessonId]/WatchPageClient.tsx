@@ -1,9 +1,15 @@
 'use client'
 
 import * as React from 'react'
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { Header } from '@/components/Header'
+import { useState, useEffect, useCallback } from 'react'
+import { useRouter } from 'next/navigation'
+import { CourseActions } from '@/app/course/[slug]/CourseActions'
 import { VideoPlayer } from '@/components/VideoPlayer'
+import { LessonMaterials, type LessonMaterial } from '@/components/LessonMaterials'
+import { courseFileUrl } from '@/lib/course-file-url'
+import { getLessonThumbnailUrl } from '@/lib/lesson-thumbnail'
+import { getCourseDisplayName } from '@/lib/course-display'
+import { CoverEditor } from '@/components/CoverEditor'
 import { ModuleAccordion } from '@/components/ModuleAccordion'
 import { LessonBookmarks } from '@/components/LessonBookmarks'
 import { QuizPlayer } from '@/components/QuizPlayer'
@@ -11,15 +17,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
-import { 
-  Play, Clock, CheckCircle, BookOpen, ArrowLeft, 
-  ChevronLeft, ChevronRight, Volume2, VolumeX, 
-  Maximize, Minimize, Settings, Loader2, SkipBack, SkipForward,
-  Film, Music, FileText, Image as ImageIcon, HelpCircle,
+import {
+  BookOpen, ChevronLeft, ChevronRight,
+  Film, Music, FileText, Image as ImageIcon, HelpCircle, ImagePlus,
 } from 'lucide-react'
 import Link from 'next/link'
-import { formatDuration, formatTime, cn } from '@/lib/utils'
-import { getCourseDisplayName } from '@/lib/course-display'
+import { formatDuration, formatTime } from '@/lib/utils'
+import type { VideoPlayerType } from '@/lib/video-player-settings'
 
 interface SubtitleTrackType {
   id?: string
@@ -43,6 +47,8 @@ interface LessonType {
   thumbnail: string | null
   subtitlePath: string | null
   subtitles?: SubtitleTrackType[]
+  contentPath?: string | null
+  resources?: LessonMaterial[]
   progress?: { completed: boolean; position: number; lastWatched: string } | null
   quiz?: {
     version: 1
@@ -66,6 +72,9 @@ interface CourseType {
   id: string
   slug: string
   name: string
+  displayName?: string | null
+  favorited?: boolean
+  thumbnail?: string | null
   modules: Array<{
     id: string
     name: string
@@ -79,6 +88,8 @@ interface CourseType {
       type: string
       duration: number | null
       moduleId: string
+      thumbnail?: string | null
+      filePath?: string | null
       progress?: { completed: boolean; position: number; lastWatched: Date | string | null } | null
     }>
   }>
@@ -91,6 +102,7 @@ interface CourseType {
 
 interface WatchPageClientProps {
   initialData: {
+    videoPlayer: VideoPlayerType
     lesson: LessonType
     course: CourseType
     prevLesson: { id: string; courseSlug: string } | null
@@ -127,7 +139,9 @@ function markCompleteFn(lessonId: string, courseId: string, moduleId: string, po
   })
 }
 
-function VideoContent({ lesson, lessonProgress, onSave, onEnd, onTimeUpdate, seekRequest }: {
+function VideoContent({ lesson, lessonProgress, onSave, onEnd, onTimeUpdate, seekRequest, playerType, poster }: {
+  poster: string
+  playerType: VideoPlayerType
   lesson: { id: string; filePath: string; thumbnail: string | null; duration: number | null; subtitlePath: string | null; subtitles?: SubtitleTrackType[] }
   lessonProgress: { completed: boolean; position: number; lastWatched: string }
   onSave: (position: number) => void
@@ -138,7 +152,7 @@ function VideoContent({ lesson, lessonProgress, onSave, onEnd, onTimeUpdate, see
   const subtitleTracks = React.useMemo(() => {
     if (lesson.subtitles && lesson.subtitles.length > 0) {
       return lesson.subtitles.map(track => ({
-        src: '/api/files/' + track.src,
+        src: courseFileUrl(track.src),
         srcLang: track.lang,
         label: track.label,
         default: track.isDefault,
@@ -146,15 +160,17 @@ function VideoContent({ lesson, lessonProgress, onSave, onEnd, onTimeUpdate, see
     }
 
     return lesson.subtitlePath
-      ? [{ src: '/api/files/' + lesson.subtitlePath, srcLang: 'en', label: 'English', default: true }]
+      ? [{ src: courseFileUrl(lesson.subtitlePath), srcLang: 'en', label: 'English', default: true }]
       : []
   }, [lesson.subtitlePath, lesson.subtitles])
 
   return (
     <VideoPlayer
-      src={'/api/files/' + lesson.filePath}
-      poster={lesson.thumbnail ? '/api/files/' + lesson.thumbnail : undefined}
-      initialTime={lessonProgress?.position || 0}
+      key={lesson.id}
+      playerType={playerType}
+      src={courseFileUrl(lesson.filePath)}
+      poster={poster}
+      initialTime={lessonProgress.completed ? 0 : lessonProgress.position || 0}
       autoPlay={true}
       onTimeUpdate={onTimeUpdate}
       onProgressSave={onSave}
@@ -171,22 +187,22 @@ function NonVideoContent({ lesson }: { lesson: { type: string; filePath: string;
       <div className="text-center p-8">
         {lesson.type === 'AUDIO' && (
           <audio
-            src={'/api/files/' + lesson.filePath}
+            src={courseFileUrl(lesson.filePath)}
             controls
             className="w-full max-w-2xl mb-4"
           />
         )}
         {['PDF', 'MARKDOWN', 'HTML', 'JSON', 'TEXT', 'TXT', 'VTT'].includes(lesson.type) && (
           <iframe
-            src={'/api/files/' + lesson.filePath}
+            src={courseFileUrl(lesson.filePath)}
             className="w-full h-[60vh] rounded border"
             title={lesson.title}
-            sandbox="allow-scripts allow-same-origin"
+            sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
           />
         )}
         {lesson.type === 'IMAGE' && (
           <img
-            src={'/api/files/' + lesson.filePath}
+            src={courseFileUrl(lesson.filePath)}
             alt={lesson.title}
             className="max-w-full max-h-[70vh] rounded shadow-lg"
           />
@@ -195,7 +211,7 @@ function NonVideoContent({ lesson }: { lesson: { type: string; filePath: string;
           <div className="text-center">
             <p className="text-muted-foreground">This file type cannot be previewed inline.</p>
             <a
-              href={'/api/files/' + lesson.filePath}
+              href={courseFileUrl(lesson.filePath)}
               target="_blank"
               className="text-primary hover:underline mt-2 inline-block"
             >
@@ -208,53 +224,8 @@ function NonVideoContent({ lesson }: { lesson: { type: string; filePath: string;
   )
 }
 
-function MobileOverlay({ lesson, lessonProgress }: {
-  lesson: { title: string; type: string; duration: number | null }
-  lessonProgress: { completed: boolean; position: number; lastWatched: string }
-}) {
-  const [visible, setVisible] = React.useState(true)
-
-  React.useEffect(() => {
-    const timer = setTimeout(() => setVisible(false), 3000)
-    return () => clearTimeout(timer)
-  }, [])
-
-  if (!visible) return null
-
-  return (
-    <div
-      className="lg:hidden absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-black/90 to-transparent pointer-events-none"
-      onTouchStart={() => setVisible(false)}
-    >
-      <div className="max-w-3xl mx-auto pointer-events-none">
-        <h2 className="text-lg font-semibold text-white mb-1">{lesson.title}</h2>
-        <div className="flex items-center gap-3 text-sm text-white/70">
-          <span className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-foreground capitalize">
-            {lesson.type.toLowerCase()}
-          </span>
-          {lesson.duration && lessonProgress && (
-            <>
-              <span>{formatTime(lessonProgress.position)}</span>
-              <span>/</span>
-              <span>{formatTime(lesson.duration)}</span>
-            </>
-          )}
-          {lesson.duration && !lessonProgress && (
-            <span>{'0:00'} / {formatTime(lesson.duration)}</span>
-          )}
-        </div>
-        {(lessonProgress?.position ?? 0) > 0 && lesson.duration && (
-          <Progress 
-            value={Math.min(100, ((lessonProgress?.position ?? 0) / lesson.duration) * 100)} 
-            className="h-1.5 mt-2" 
-          />
-        )}
-      </div>
-    </div>
-  )
-}
-
-function LessonHeader({ lesson, lessonProgress, prevLesson, nextLesson, course, currentIndex, totalLessons }: {
+function LessonHeader({ lesson, lessonProgress, prevLesson, nextLesson, course, currentIndex, totalLessons, onChangeCover }: {
+  onChangeCover: () => void
   lesson: {
     id: string
     title: string
@@ -272,10 +243,8 @@ function LessonHeader({ lesson, lessonProgress, prevLesson, nextLesson, course, 
   currentIndex: number
   totalLessons: number
 }) {
-  const allLessons = course.modules.flatMap(m => m.lessons)
-
   return (
-    <div className="hidden lg:block p-4 lg:p-6 border-t bg-card">
+    <div className="p-4 lg:p-6 border-t bg-card">
       <div className="max-w-3xl mx-auto">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
           <div>
@@ -285,12 +254,13 @@ function LessonHeader({ lesson, lessonProgress, prevLesson, nextLesson, course, 
               <span className="capitalize">{lesson.type.toLowerCase()}</span>
               {lesson.duration && <span>• {formatDuration(lesson.duration)}</span>}
               <span>• Module: {lesson.module.name}</span>
-              <span>• Lesson {lesson.order + 1} of {allLessons.length}</span>
+              <span>• Lesson {currentIndex + 1} of {totalLessons}</span>
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={onChangeCover}><ImagePlus className="h-4 w-4" />Lesson cover</Button>
             {prevLesson && (
-              <Link href={`/watch/${prevLesson.id}?course=${course.slug}`}>
+              <Link className="hidden lg:inline-flex" href={`/watch/${prevLesson.id}?course=${course.slug}`}>
                 <Button variant="outline" size="sm" className="gap-1">
                   <ChevronLeft className="h-4 w-4" />
                   Previous
@@ -298,7 +268,7 @@ function LessonHeader({ lesson, lessonProgress, prevLesson, nextLesson, course, 
               </Link>
             )}
             {nextLesson && (
-              <Link href={`/watch/${nextLesson.id}?course=${course.slug}`}>
+              <Link className="hidden lg:inline-flex" href={`/watch/${nextLesson.id}?course=${course.slug}`}>
                 <Button variant="outline" size="sm" className="gap-1">
                   Next
                   <ChevronRight className="h-4 w-4" />
@@ -308,7 +278,7 @@ function LessonHeader({ lesson, lessonProgress, prevLesson, nextLesson, course, 
           </div>
         </div>
         
-        {lessonProgress?.position && lesson.duration && (
+        {lessonProgress.position > 0 && lesson.duration != null && lesson.duration > 0 && (
           <div className="mb-4">
             <div className="flex justify-between text-sm text-muted-foreground mb-1">
               <span>{formatTime(lessonProgress.position)} / {formatTime(lesson.duration)}</span>
@@ -323,10 +293,12 @@ function LessonHeader({ lesson, lessonProgress, prevLesson, nextLesson, course, 
 }
 
 export function WatchPageClient({ initialData }: WatchPageClientProps) {
-  const { lesson, course, prevLesson, nextLesson, currentIndex, totalLessons } = initialData
+  const router = useRouter()
+  const [coverEditorOpen, setCoverEditorOpen] = useState(false)
+  const [coverTime, setCoverTime] = useState(0)
+  const { lesson, course, prevLesson, nextLesson, currentIndex, totalLessons, videoPlayer: playerType } = initialData
   const isVideo = lesson.type === 'VIDEO'
   const isQuiz = lesson.type === 'QUIZ'
-  const allLessons = course.modules.flatMap(m => m.lessons)
 
   const [lessonProgress, setLessonProgress] = useState(lesson.progress || {
     completed: false,
@@ -377,12 +349,14 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
 
   const videoPlayer = isVideo ? (
     <VideoContent
+      playerType={playerType}
       lesson={lesson}
       lessonProgress={lessonProgress}
       onSave={onSave}
       onEnd={onEnd}
       onTimeUpdate={setCurrentTime}
       seekRequest={bookmarkSeekRequest}
+      poster={getLessonThumbnailUrl(lesson, course)}
     />
   ) : null
 
@@ -401,7 +375,7 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
           The quiz cache could not be loaded for this lesson yet.
-          Try rescanning the course or open the course page to regenerate the cache.
+          Use the course menu to rescan or regenerate the quiz.
         </CardContent>
       </Card>
     )
@@ -411,11 +385,9 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
     <NonVideoContent lesson={lesson} />
   ) : null
 
-  const courseTitle = getCourseDisplayName(course)
-
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <Header backHref={`/course/${course.slug}`} backLabel={courseTitle} coffeeUrl="https://ko-fi.com/nicetry247" />
+      <CourseActions course={course} modules={course.modules} />
 
       <main className="flex-1 flex min-h-0 flex-col lg:flex-row overflow-hidden relative">
         {/* Main Video/Content Area */}
@@ -426,12 +398,12 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
               {videoPlayer}
               {quizContent}
               {nonVideoContent}
-              {isVideo && <MobileOverlay lesson={lesson} lessonProgress={lessonProgress} />}
             </div>
           </div>
           
           {/* Lesson Header - Desktop */}
           <LessonHeader
+            onChangeCover={() => { setCoverTime(currentTime); document.querySelector('video')?.pause(); setCoverEditorOpen(true) }}
             lesson={lesson}
             lessonProgress={lessonProgress}
             prevLesson={prevLesson}
@@ -441,6 +413,8 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
             totalLessons={totalLessons}
           />
           
+          <LessonMaterials key={lesson.id} contentPath={lesson.contentPath} resources={lesson.resources} />
+
           {/* Mobile Navigation Buttons */}
           <div className="lg:hidden p-4 border-t bg-card flex justify-between">
             <Button 
@@ -491,6 +465,15 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
             </div>
           )}
           <div className="p-4 space-y-4 max-h-[50vh] overflow-y-auto custom-scrollbar">
+            <ModuleAccordion
+              courseId={course.id}
+              modules={course.modules}
+              currentLessonId={lesson.id}
+              courseSlug={course.slug}
+              courseName={getCourseDisplayName(course)}
+              courseThumbnail={course.thumbnail}
+              defaultOpenModuleId={lesson.moduleId}
+            />
             {isVideo && (
               <LessonBookmarks
                 lessonId={lesson.id}
@@ -501,13 +484,6 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
                 isVideo={isVideo}
               />
             )}
-            <ModuleAccordion
-              courseId={course.id}
-              modules={course.modules}
-              currentLessonId={lesson.id}
-              courseSlug={course.slug}
-              defaultOpenModuleId={lesson.moduleId}
-            />
           </div>
         </div>
 
@@ -538,6 +514,15 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
             </div>
           )}
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-4 custom-scrollbar space-y-4">
+            <ModuleAccordion
+              courseId={course.id}
+              modules={course.modules}
+              currentLessonId={lesson.id}
+              courseSlug={course.slug}
+              courseName={getCourseDisplayName(course)}
+              courseThumbnail={course.thumbnail}
+              defaultOpenModuleId={lesson.moduleId}
+            />
             {isVideo && (
               <LessonBookmarks
                 lessonId={lesson.id}
@@ -548,16 +533,10 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
                 isVideo={isVideo}
               />
             )}
-            <ModuleAccordion
-              courseId={course.id}
-              modules={course.modules}
-              currentLessonId={lesson.id}
-              courseSlug={course.slug}
-              defaultOpenModuleId={lesson.moduleId}
-            />
           </div>
         </aside>
       </main>
+      <CoverEditor key={lesson.id} course={course} lesson={lesson} initialTime={coverTime} open={coverEditorOpen} onOpenChange={setCoverEditorOpen} onSaved={() => router.refresh()} />
     </div>
   )
 }

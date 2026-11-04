@@ -16,6 +16,7 @@ import {
   FolderPlus,
   BrainCircuit,
   Loader2,
+  ImagePlus,
 } from 'lucide-react'
 import {
   VideoCamera,
@@ -39,14 +40,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { getCourseThumbnailClient } from '@/lib/thumbnail-index'
 import { getCourseDisplayName } from '@/lib/course-display'
-import { getDeterministicGradient } from '@/lib/cover-gradient'
+import { CourseCover } from '@/components/CourseCover'
+import { CoverEditor } from '@/components/CoverEditor'
 
 interface CourseCardProps {
   course: {
     id: string
     name: string
+    displayName?: string | null
     slug: string
     thumbnail: string | null
     description: string | null
@@ -61,10 +63,6 @@ interface CourseCardProps {
     }
   }
   onChanged?: () => void | Promise<void>
-}
-
-function coverGradient(title: string): string {
-  return getDeterministicGradient(title)
 }
 
 function getCourseIcon(name: string) {
@@ -88,17 +86,9 @@ function getCourseIconColor(name: string) {
   return 'text-primary'
 }
 
-function getCoverClass(name: string) {
-  const n = name.toLowerCase()
-  if (n.includes('hashicorp') || n.includes('terraform') || n.includes('vault') || n.includes('consul')) return 'course-cover-hashicorp'
-  if (n.includes('linux') || n.includes('shell') || n.includes('bash') || n.includes('terminal')) return 'course-cover-linux'
-  if (n.includes('code') || n.includes('program') || n.includes('develop') || n.includes('python') || n.includes('javascript')) return 'course-cover-code'
-  if (n.includes('automat') || n.includes('n8n') || n.includes('workflow') || n.includes('zapier')) return 'course-cover-automation'
-  return 'course-cover-generic'
-}
-
 export function CourseCard({ course, onChanged }: CourseCardProps) {
   const router = useRouter()
+  const [coverEditorOpen, setCoverEditorOpen] = React.useState(false)
   const [quickAction, setQuickAction] = React.useState<'tag' | 'category' | null>(null)
   const [quickActionValue, setQuickActionValue] = React.useState('')
   const [quickActionError, setQuickActionError] = React.useState<string | null>(null)
@@ -116,8 +106,6 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
 
   const CourseIcon = getCourseIcon(course.name)
   const iconColor = getCourseIconColor(course.name)
-  const coverClass = getCoverClass(course.name)
-  const thumbnailUrl = getCourseThumbnailClient(course)
 
   const refreshLibrary = async () => {
     await onChanged?.()
@@ -293,13 +281,18 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
               type="button"
               variant="ghost"
               size="icon"
-              className="absolute right-3 top-3 z-30 h-9 w-9 rounded-full bg-black/40 text-white opacity-0 shadow-lg backdrop-blur-sm transition-all hover:bg-black/60 group-hover:opacity-100 focus:opacity-100"
+              className="absolute right-3 top-3 z-30 h-9 w-9 rounded-full bg-black/40 text-white shadow-lg backdrop-blur-sm transition-all hover:bg-black/60"
               aria-label={`Course actions for ${courseTitle}`}
             >
               <EllipsisVertical className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuItem onSelect={() => setCoverEditorOpen(true)} className="gap-2">
+              <ImagePlus className="h-4 w-4" />
+              Change cover
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={handleToggleFavorite} className="gap-2">
               <Star className={course.favorited ? 'h-4 w-4 fill-amber-400 text-amber-400' : 'h-4 w-4'} />
               {course.favorited ? 'Unpin favorite' : 'Pin favorite'}
@@ -366,23 +359,14 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
         <span className="sr-only">Open {courseTitle}</span>
       </Link>
 
-      {/* Cover: local image -> deterministic gradient -> legacy CSS cover */}
+      {/* Saved images fall back to a local illustration if unavailable. */}
       <div className="relative aspect-video overflow-hidden rounded-t-xl bg-muted">
-        {course.thumbnail ? (
-          <img
-            src={course.thumbnail}
-            alt={courseTitle}
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-            onError={(event) => {
-              const target = event.currentTarget
-              target.style.display = 'none'
-            }}
-          />
-        ) : (
-          <div className={`flex h-full w-full items-center justify-center ${coverGradient(courseTitle)}`}>
-            <p className="px-4 text-center text-lg font-semibold text-white drop-shadow-md">{courseTitle}</p>
-          </div>
-        )}
+        <CourseCover title={courseTitle} thumbnail={course.thumbnail} className="transition-transform duration-500 group-hover:scale-[1.02]" />
+        <Button type="button" variant="ghost" size="sm" onClick={() => setCoverEditorOpen(true)}
+          className="absolute bottom-3 right-3 z-30 h-8 gap-1.5 rounded-full border border-white/20 bg-black/45 px-2.5 text-xs text-white backdrop-blur-sm hover:bg-black/65 hover:text-white"
+          aria-label={`Change cover for ${courseTitle}`}>
+          <ImagePlus className="h-3.5 w-3.5" />Cover
+        </Button>
 
         {/* Play overlay */}
         <div className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-300 group-hover:opacity-100">
@@ -414,7 +398,7 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
           )}
 
           {/* Completion / favorite badges */}
-          <div className="absolute right-3 top-3 z-20 flex flex-col items-end gap-2">
+          <div className="absolute right-14 top-3 z-20 flex flex-col items-end gap-2">
             {course.favorited && (
               <Badge variant="secondary" className="bg-amber-500/20 px-2.5 py-1 text-amber-300 border-amber-500/30 gap-1">
                 <Star className="h-3 w-3 fill-amber-300" />
@@ -507,6 +491,7 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
           )}
         </CardFooter>
       </Card>
+      <CoverEditor course={course} open={coverEditorOpen} onOpenChange={setCoverEditorOpen} onSaved={refreshLibrary} />
     </article>
   )
 }

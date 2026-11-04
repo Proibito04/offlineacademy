@@ -109,6 +109,12 @@ export function useCourses(options: UseCoursesOptions = {}) {
     fetchCourses()
   }, [fetchCourses])
 
+  useEffect(() => {
+    const refresh = () => { void fetchCourses() }
+    window.addEventListener('courses-updated', refresh)
+    return () => window.removeEventListener('courses-updated', refresh)
+  }, [fetchCourses])
+
   const goToPage = (page: number) => {
     setPagination(prev => ({ ...prev, page }))
   }

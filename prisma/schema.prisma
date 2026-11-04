@@ -28,10 +28,20 @@ model Course {
   bookmarks   Bookmark[]
   courseTags  CourseTag[]
   tags        Tag[]    @relation("CourseTags")
+  cover       CourseCover?
 
   @@index([slug])
   @@index([path])
   @@index([favorited])
+}
+
+// Covers live with the persistent database, including when course folders are read-only.
+model CourseCover {
+  courseId    String   @id
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  data        Bytes
+  contentType String
+  updatedAt   DateTime @updatedAt
 }
 
 model Module {
@@ -39,6 +49,7 @@ model Module {
   name        String
   slug        String
   order       Int      @default(0)
+  directory   String?
   courseId    String
   course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
   createdAt   DateTime @default(now())
@@ -66,18 +77,46 @@ model Lesson {
   thumbnail   String?
   type        String   @default("VIDEO")
   subtitlePath String?
+  contentPath String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   progress    Progress[]
   bookmarks   Bookmark[]
   subtitles    SubtitleTrack[]
+  resources    LessonResource[]
   quiz         Quiz?
   quizAttempts  QuizAttempt[]
+  cover         LessonCover?
+  notification  LessonNotification?
 
   @@unique([moduleId, slug])
   @@index([moduleId, order])
   @@index([filePath])
+}
+
+model LessonNotification {
+  id        String   @id @default(cuid())
+  lessonId  String   @unique
+  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  readAt    DateTime?
+
+  @@index([createdAt, id])
+  @@index([readAt])
+}
+
+model LessonResource {
+  id        String @id @default(cuid())
+  lessonId  String
+  lesson    Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  title     String
+  filePath  String
+  mimeType  String
+  order     Int    @default(0)
+
+  @@unique([lessonId, filePath])
+  @@index([lessonId, order])
 }
 
 model SubtitleTrack {
@@ -179,6 +218,14 @@ model Bookmark {
   @@index([userId, lessonId])
   @@index([userId, courseId])
   @@index([userId, createdAt])
+}
+
+model LessonCover {
+  lessonId    String   @id
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  data        Bytes
+  contentType String
+  updatedAt   DateTime @updatedAt
 }
 
 model Setting {

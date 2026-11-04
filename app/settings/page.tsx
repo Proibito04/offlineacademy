@@ -2,15 +2,16 @@
 
 import * as React from 'react'
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Loader2, Save, FolderOpen, Eye, EyeOff, Key } from 'lucide-react'
+import { Loader2, Save, FolderOpen, Eye, EyeOff, Key, Film } from 'lucide-react'
 import { Header } from '@/components/Header'
+import { getVideoPlayerType, type VideoPlayerType } from '@/lib/video-player-settings'
 
-const DEFAULT_COURSES_ROOT = './My_Courses'
 const DEFAULT_QUIZ_API_SOURCE = 'quizapi'
 
 function parseBoolean(value: string | null | undefined) {
@@ -18,34 +19,39 @@ function parseBoolean(value: string | null | undefined) {
 }
 
 export default function SettingsPage() {
-  const [coursesRoot, setCoursesRoot] = useState(DEFAULT_COURSES_ROOT)
+  const router = useRouter()
+  const [coursesRoot, setCoursesRoot] = useState('')
+  const [environmentManaged, setEnvironmentManaged] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const [autoFetchQuizzes, setAutoFetchQuizzes] = useState(false)
   const [quizApiSource, setQuizApiSource] = useState(DEFAULT_QUIZ_API_SOURCE)
   const [quizApiKey, setQuizApiKey] = useState('')
   const [showApiKey, setShowApiKey] = useState(false)
+  const [videoPlayer, setVideoPlayer] = useState<VideoPlayerType>('custom')
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle')
   const [statusMessage, setStatusMessage] = useState('')
 
   const fetchSettings = async () => {
     try {
-      const res = await fetch('/api/settings')
+      const res = await fetch('/api/settings', { cache: 'no-store' })
       if (res.ok) {
         const data = await res.json()
-        setCoursesRoot(data.coursesRoot || DEFAULT_COURSES_ROOT)
+        setCoursesRoot(data.coursesRoot)
+        setEnvironmentManaged(data.coursesRootSource === 'environment')
         setAutoFetchQuizzes(parseBoolean(data.autoFetchQuizzes))
         setQuizApiSource(data.quizApiSource || DEFAULT_QUIZ_API_SOURCE)
         setQuizApiKey(data.quizApiKey || '')
+        setVideoPlayer(getVideoPlayerType(data.videoPlayer))
+        setLoaded(true)
         return
       }
     } catch (error) {
       console.error('Failed to fetch settings:', error)
     }
 
-    setCoursesRoot(DEFAULT_COURSES_ROOT)
-    setAutoFetchQuizzes(false)
-    setQuizApiSource(DEFAULT_QUIZ_API_SOURCE)
-    setQuizApiKey('')
+    setStatus('error')
+    setStatusMessage('Failed to load settings. Reload the page to try again.')
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -55,10 +61,11 @@ export default function SettingsPage() {
 
     try {
       const saveSettings = {
-        coursesRoot,
+        ...(environmentManaged ? {} : { coursesRoot }),
         autoFetchQuizzes: autoFetchQuizzes ? 'true' : 'false',
         quizApiSource,
         quizApiKey,
+        videoPlayer,
       }
 
       const res = await fetch('/api/settings', {
@@ -73,7 +80,8 @@ export default function SettingsPage() {
       }
 
       setStatus('success')
-      setStatusMessage('Settings saved. Next scan will use the new directory.')
+      setStatusMessage('Settings saved successfully.')
+      router.refresh()
     } catch (error) {
       setStatus('error')
       setStatusMessage(error instanceof Error ? error.message : 'Failed to save settings')
@@ -88,7 +96,7 @@ export default function SettingsPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <Header coffeeUrl="https://ko-fi.com/nicetry247" />
+      <Header />
       <main className="container mx-auto px-4 py-8 max-w-2xl">
         <div className="text-center mb-8">
           <div className="mx-auto mb-4 p-3 bg-primary/10 rounded-full w-fit">
@@ -120,15 +128,42 @@ export default function SettingsPage() {
                     value={coursesRoot}
                     onChange={(e) => setCoursesRoot(e.target.value)}
                     className="flex-1"
-                    disabled={saving}
+                    disabled={saving || !loaded || environmentManaged}
                   />
-                  <Button type="submit" disabled={saving} className="gap-2">
+                  <Button type="submit" disabled={saving || !loaded} className="gap-2">
                     <Loader2 className="h-4 w-4 animate-spin" style={{ display: saving ? 'block' : 'none' }} />
                     <Save className="h-4 w-4" style={{ display: saving ? 'none' : 'block' }} />
                     {saving ? 'Saving...' : 'Save'}
                   </Button>
                 </div>
-                <p className="text-xs text-muted-foreground">Current default: ./My_Courses</p>
+                <p className="text-xs text-muted-foreground">
+                  {environmentManaged
+                    ? 'Set by COURSES_ROOT in your environment. Update it and restart the app to change this directory.'
+                    : 'This directory is used for scanning and playing your courses.'}
+                </p>
+              </div>
+
+              <div className="border-t pt-6 space-y-4">
+                <div className="flex items-center gap-2">
+                  <Film className="h-5 w-5 text-primary" />
+                  <h3 className="text-lg font-semibold">Video Playback</h3>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="videoPlayer">Video Player</Label>
+                  <Select value={videoPlayer} onValueChange={(value) => setVideoPlayer(getVideoPlayerType(value))}>
+                    <SelectTrigger id="videoPlayer" disabled={saving || !loaded} aria-describedby="videoPlayerDescription">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="custom">OfflineAcademy player (current)</SelectItem>
+                      <SelectItem value="native">Browser default player</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p id="videoPlayerDescription" className="text-xs text-muted-foreground">
+                    Choose OfflineAcademy controls or your browser’s built-in video controls.
+                    Progress, subtitles, and bookmarks work with both. Applies when you next open a lesson.
+                  </p>
+                </div>
               </div>
 
               <div className="border-t pt-6 space-y-6">
@@ -209,14 +244,14 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <Button type="submit" disabled={saving} className="gap-2">
+              <Button type="submit" disabled={saving || !loaded} className="gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" style={{ display: saving ? 'block' : 'none' }} />
                 <Save className="h-4 w-4" style={{ display: saving ? 'none' : 'block' }} />
                 {saving ? 'Saving...' : 'Save settings'}
               </Button>
 
               {status === 'success' && (
-                <p className="text-sm text-green-500">Settings saved successfully.</p>
+                <p role="status" className="text-sm text-green-500">{statusMessage}</p>
               )}
               {status === 'error' && (
                 <p className="text-sm text-red-500">{statusMessage}</p>

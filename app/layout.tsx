@@ -74,7 +74,7 @@ export default function RootLayout({
         <Providers>{children}</Providers>
         <Script id="sw-registration" strategy="lazyOnload">
           {`if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/sw.js')
+            navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
               .then(reg => console.log('SW registered:', reg.scope))
               .catch(err => console.log('SW registration failed:', err))
           }`}

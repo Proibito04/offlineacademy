@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { scanCoursesDirectory, scanCoursesFull } from '@/lib/scanner'
 
+let scanning = false
+
 async function getQuizScanSettings() {
   const settings = await prisma.setting.findMany({
     where: { key: { in: ['autoFetchQuizzes', 'quizApiSource'] } },
@@ -17,6 +19,10 @@ async function getQuizScanSettings() {
 }
 
 export async function POST(request: NextRequest) {
+  if (scanning) {
+    return NextResponse.json({ error: 'A scan is already running. Try again shortly.', success: false }, { status: 409 })
+  }
+  scanning = true
   const startTime = Date.now()
   
   try {
@@ -42,6 +48,8 @@ export async function POST(request: NextRequest) {
       { error: 'Scan failed', details: String(error), success: false },
       { status: 500 }
     )
+  } finally {
+    scanning = false
   }
 }
 

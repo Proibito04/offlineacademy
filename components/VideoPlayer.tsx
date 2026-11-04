@@ -6,6 +6,7 @@ import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForwar
 import { cn, formatTime } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { KeyboardShortcutsOverlay } from '@/components/KeyboardShortcutsOverlay'
+import type { VideoPlayerType } from '@/lib/video-player-settings'
 
 interface VideoSubtitleTrack {
   src: string
@@ -15,6 +16,7 @@ interface VideoSubtitleTrack {
 }
 
 interface VideoPlayerProps {
+  playerType?: VideoPlayerType
   src: string
   poster?: string
   subtitles?: VideoSubtitleTrack[]
@@ -27,6 +29,7 @@ interface VideoPlayerProps {
 }
 
 export function VideoPlayer({
+  playerType = 'custom',
   src,
   poster,
   subtitles,
@@ -37,6 +40,7 @@ export function VideoPlayer({
   autoPlay = true,
   seekRequest = null,
 }: VideoPlayerProps) {
+  const useNativeControls = playerType === 'native'
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(initialTime)
@@ -189,6 +193,8 @@ export function VideoPlayer({
   }, [duration, saveProgress])
 
   useEffect(() => {
+    if (useNativeControls) return
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!videoRef.current) return
       const video = videoRef.current
@@ -293,7 +299,7 @@ export function VideoPlayer({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [togglePlay, isMuted, isFullscreen, saveProgress, duration, seekToPercent, togglePictureInPicture, showShortcuts, isPiPActive])
+  }, [useNativeControls, togglePlay, isMuted, isFullscreen, saveProgress, duration, seekToPercent, togglePictureInPicture, showShortcuts, isPiPActive])
 
   const handleLoadedMetadata = () => {
     if (videoRef.current) {
@@ -402,13 +408,15 @@ export function VideoPlayer({
   }, [subtitles])
 
   useEffect(() => {
+    if (useNativeControls) return
+
     const textTracks = videoRef.current?.textTracks
     if (!textTracks) return
 
     for (let index = 0; index < textTracks.length; index += 1) {
       textTracks[index].mode = selectedSubtitle === index ? 'showing' : 'disabled'
     }
-  }, [selectedSubtitle, subtitles])
+  }, [useNativeControls, selectedSubtitle, subtitles])
 
   const hasSubtitles = Boolean(subtitles && subtitles.length > 0)
   const captionsEnabled = selectedSubtitle !== 'off'
@@ -425,8 +433,8 @@ export function VideoPlayer({
   return (
     <div
       className="video-player-container"
-      onMouseMove={handleMouseMove}
-      onMouseLeave={() => setShowControls(false)}
+      onMouseMove={useNativeControls ? undefined : handleMouseMove}
+      onMouseLeave={useNativeControls ? undefined : () => setShowControls(false)}
     >
       <div className="relative w-full h-full" style={{ position: 'relative' }}>
         <video
@@ -435,6 +443,7 @@ export function VideoPlayer({
           poster={poster}
           preload="metadata"
           playsInline
+          controls={useNativeControls}
           onLoadedMetadata={handleLoadedMetadata}
           onTimeUpdate={handleTimeUpdate}
           onDurationChange={handleDurationChange}
@@ -444,8 +453,8 @@ export function VideoPlayer({
           onPause={handlePause}
           onVolumeChange={handleVolumeChangeNative}
           onRateChange={handleRateChange}
-          onClick={togglePlay}
-          className="w-full h-full cursor-pointer"
+          onClick={useNativeControls ? undefined : togglePlay}
+          className={cn('w-full h-full', !useNativeControls && 'cursor-pointer')}
         >
           {subtitles?.map((track, index) => (
             <track
@@ -454,19 +463,19 @@ export function VideoPlayer({
               src={track.src}
               srcLang={track.srcLang}
               label={track.label}
-              default={selectedSubtitle === index}
+              default={useNativeControls ? track.default : selectedSubtitle === index}
             />
           ))}
         </video>
       </div>
 
-      {videoRef.current && videoRef.current.readyState < 2 && (
+      {!useNativeControls && videoRef.current && videoRef.current.readyState < 2 && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/50 z-10">
           <Loader2 className="h-8 w-8 text-primary animate-spin" />
         </div>
       )}
 
-      <div
+      {!useNativeControls && <div
         className={cn(
           'absolute bottom-0 left-0 right-0 p-3 bg-gradient-to-t from-black/90 to-transparent transition-opacity duration-200',
           showControls || isPlaying ? 'opacity-100' : 'opacity-0 pointer-events-none'
@@ -509,12 +518,12 @@ export function VideoPlayer({
           </span>
         </div>
 
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <div className="flex items-center gap-0 sm:gap-2">
             <Button
               variant="ghost"
               size="icon"
-              className="text-white hover:bg-white/20"
+              className="h-9 w-9 sm:h-10 sm:w-10 text-white hover:bg-white/20"
               onClick={togglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
             >
@@ -523,7 +532,7 @@ export function VideoPlayer({
             <Button
               variant="ghost"
               size="icon"
-              className="text-white hover:bg-white/20"
+              className="h-9 w-9 sm:h-10 sm:w-10 text-white hover:bg-white/20"
               onClick={() => videoRef.current && (videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10))}
               aria-label="Rewind 10s"
             >
@@ -532,7 +541,7 @@ export function VideoPlayer({
             <Button
               variant="ghost"
               size="icon"
-              className="text-white hover:bg-white/20"
+              className="h-9 w-9 sm:h-10 sm:w-10 text-white hover:bg-white/20"
               onClick={() => videoRef.current && (videoRef.current.currentTime = Math.min(duration, videoRef.current.currentTime + 30))}
               aria-label="Forward 30s"
             >
@@ -540,12 +549,12 @@ export function VideoPlayer({
             </Button>
           </div>
 
-          <div className="flex items-center gap-2 relative">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center gap-0 sm:gap-2 relative">
+            <div className="flex items-center gap-0 sm:gap-2">
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-white hover:bg-white/20"
+                className="h-9 w-9 sm:h-10 sm:w-10 text-white hover:bg-white/20"
                 onClick={() => {
                   if (videoRef.current) {
                     videoRef.current.muted = !isMuted
@@ -570,7 +579,7 @@ export function VideoPlayer({
                     setIsMuted(vol === 0)
                   }
                 }}
-                className="w-20 h-1 bg-white/20 rounded-lg appearance-none accent-primary cursor-pointer"
+                className="hidden sm:block w-20 h-1 bg-white/20 rounded-lg appearance-none accent-primary cursor-pointer"
                 aria-label="Volume"
               />
             </div>
@@ -580,7 +589,7 @@ export function VideoPlayer({
                 variant="ghost"
                 size="icon"
                 className={cn(
-                  'text-white hover:bg-white/20 font-bold text-xs',
+                  'h-9 w-9 sm:h-10 sm:w-10 text-white hover:bg-white/20 font-bold text-xs',
                   captionsEnabled && 'bg-primary text-primary-foreground hover:bg-primary/90'
                 )}
                 onClick={toggleCaptions}
@@ -595,7 +604,7 @@ export function VideoPlayer({
             <Button
               variant="ghost"
               size="icon"
-              className="text-white hover:bg-white/20"
+              className="h-9 w-9 sm:h-10 sm:w-10 text-white hover:bg-white/20"
               onClick={async () => {
                 if (videoRef.current) {
                   if (!isFullscreen) {
@@ -619,7 +628,7 @@ export function VideoPlayer({
               variant="ghost"
               size="icon"
               className={cn(
-                'text-white hover:bg-white/20',
+                'h-9 w-9 sm:h-10 sm:w-10 text-white hover:bg-white/20',
                 isPiPActive && 'bg-primary text-primary-foreground hover:bg-primary/90'
               )}
               onClick={togglePictureInPicture}
@@ -635,7 +644,7 @@ export function VideoPlayer({
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-white hover:bg-white/20"
+                className="h-9 w-9 sm:h-10 sm:w-10 text-white hover:bg-white/20"
                 onClick={() => setShowSettingsMenu(!showSettingsMenu)}
                 aria-label="Settings"
                 aria-expanded={showSettingsMenu}
@@ -726,9 +735,9 @@ export function VideoPlayer({
             </div>
           </div>
         </div>
-      </div>
+      </div>}
 
-      <KeyboardShortcutsOverlay isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
+      {!useNativeControls && <KeyboardShortcutsOverlay isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />}
     </div>
   )
 }

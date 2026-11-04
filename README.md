@@ -72,6 +72,24 @@ OfflineAcademy is designed for **single-user local/LAN deployments**: home serve
 - **Delete from disk** when you intentionally want to remove course files.
 - Unified action menus across dashboard and course pages.
 
+### Course & Lesson Covers
+
+- Use **Cover** on a course card, or **Change cover** in its menu, to upload an image or generate an illustration locally.
+- Generated covers offer four illustration styles, five color palettes, optional title text, and shuffled variations. No API key or internet connection is needed.
+- Use **Lesson cover** beneath the player, or the image button beside a lesson, to upload a custom lesson cover.
+- For videos, choose **From video** to preview five suggested frames from across the lesson, or use the time slider and **Capture frame** to select an exact moment. Frame capture uses the browser's video support and does not need FFmpeg.
+- Upload JPG, PNG, WebP or GIF images up to 10 MB. The preview shows the same 16:9 crop that is saved; animated uploads use their first frame.
+- Lesson covers appear in the lesson list, player poster and Continue Watching. Each lesson automatically gets the course cover with its lesson number and a symbol for video, audio, reading, document, image or quiz. Numbers follow the lesson order within each module. Custom lesson uploads and captured frames take priority.
+- Automatic thumbnails are generated locally and follow changes to the course cover. Resetting a custom lesson cover restores its numbered thumbnail; courses without images get an illustrated background.
+- Covers are stored in the persistent SQLite database, work with read-only course folders, and survive rescans and container rebuilds. **Reset cover**, followed by **Save cover**, restores the automatic cover.
+
+To verify cover storage and the API using a fresh disposable database:
+
+```bash
+DATABASE_URL=file:/tmp/offlineacademy-cover-test.db npx prisma db push
+DATABASE_URL=file:/tmp/offlineacademy-cover-test.db NODE_OPTIONS=--conditions=react-server node --import tsx scripts/verify-covers.ts
+```
+
 ### Video Learning Experience
 
 - Browser-based playback for local video files.
@@ -242,14 +260,36 @@ docker pull nicetry247/offlineacademy:latest
 ### Build locally from source with Docker
 
 Use this if you want to modify the app and build your own image locally.
+On Linux, this is also the recommended setup when generated files must belong to the user running Docker.
 
 ```bash
 git clone https://github.com/nicetry247/offlineacademy.git
 cd offlineacademy
-cp .env.example .env
-mkdir -p My_Courses prisma_data
-docker compose up --build -d
+./docker-up.sh
 ```
+
+The startup script detects your UID and GID, creates the local folders and `.env` if missing, and builds and runs the app with those IDs. Run it as your normal user, without `sudo`. Files created in the mounted folders then belong to you, including the database. The container does not change ownership or permissions of your files at startup. The Compose file requires both IDs and refuses to create missing host folders automatically.
+
+For direct Compose commands, export your IDs first:
+
+```bash
+export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+docker compose logs -f
+# docker compose down
+```
+
+#### Existing installations
+
+If an older container created files under another user, stop it and restore ownership once before using the new startup script:
+
+```bash
+export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+docker compose stop
+sudo chown -R "$LOCAL_UID:$LOCAL_GID" prisma_data
+./docker-up.sh
+```
+
+For existing course files with incorrect ownership, restore ownership of only the affected files or folders as well. New files will use your IDs after the rebuild. These changes apply to the source-built image; an older Docker Hub image keeps its original startup behavior.
 
 The source-build Compose file uses the same runtime layout as the Docker Hub deployment:
 
@@ -380,6 +420,8 @@ Keep the app's internal course setting at the container path:
 
 This lets Docker handle the host-to-container translation while OfflineAcademy always scans the same internal path.
 
+When `COURSES_ROOT` is set, it takes precedence over the saved directory and is shown as read-only in Settings. Scanning and playback use that same path. Update the environment and recreate the container to change it. Without `COURSES_ROOT`, the saved Settings directory is used, falling back to `./My_Courses`.
+
 ### Publishing to Docker Hub
 
 Maintainers can publish manually if needed:
@@ -456,6 +498,66 @@ My_Courses/
 
 Supported video extensions include common browser-playable formats such as `.mp4`, plus additional local media formats depending on browser support.
 
+### Courses with a folder for each lesson
+
+The scanner also accepts nested exports directly. Keep the original folders and use **Quick Scan** after adding or updating content:
+
+```text
+My_Courses/
+└── French A2/
+    ├── .course.json                 # Optional course title and module order
+    ├── assets/course-cover.jpg
+    ├── 1-Welcome/
+    │   ├── lesson.json
+    │   ├── index.html
+    │   └── video.mp4
+    └── 2-Unité 1/
+        └── 1-Introduction/
+            ├── lesson.json         # Optional title, ID and ordering
+            ├── index.html
+            ├── video.mp4
+            └── resources/
+                ├── Notes.pdf
+                └── Listening.mp3
+```
+
+Each lesson folder becomes one lesson. The main video is used for playback; `index.html` is available under **Lesson notes**, and files in `resources/` appear under **Resources**, with audio/video playback and download links. Lessons without a main video can use their HTML, audio or PDF content. Empty folders are skipped. Existing flat module folders continue to work, and files directly inside a course appear in a **Lessons** module.
+
+Optional `lesson.json` fields are `lessonId`, `title`, `moduleIndex`, `moduleTitle`, `moduleDirName`, `lessonIndex`, and `relativePath`. A stable `lessonId` avoids duplicates and keeps progress/bookmarks when lesson titles change within a module. Without metadata, folder names supply titles and numeric ordering; keep folder paths stable to retain lesson identity.
+
+Recording exports can also use `recording_id` and `lesson_number`. When an existing file moves from an older import into a lesson group, the scanner retains its lesson ID, progress, and bookmarks. Duplicate records for the same file are merged, keeping completed status and the most recent playback position.
+
+Optional `.course.json` accepts `courseName` and a `modules` array containing `index`, `title`, and `moduleDirName` (an empty name represents introductory lessons directly under the course). When module directories are listed, that list defines the course structure; update it when adding modules. This prevents old copies elsewhere in the course directory from being imported. Duplicate lesson IDs prefer the metadata's original `relativePath` when present.
+
+Resources are refreshed on each scan without counting as separate lessons. Scans preserve existing lesson progress; they do not remove old lesson records when individual lesson folders disappear. Imported HTML runs without scripts, with relative images and attachment links resolved against its original folder. External links in an export still require internet access.
+
+### Automatic imports after daily downloads
+
+The notification bell in the header lists newly imported lessons, with their course, module, and import time. Select a lesson to open it and mark its notification read, or use **Mark all read**. Read status is stored in SQLite. The bell checks for new lessons every 30 seconds while the platform is visible and when you return to it. Older entries remain available with **Load older lessons**. Hidden courses do not appear in the feed. Existing lessons are not backfilled; rescans and refreshed resources do not create duplicate notifications.
+
+For a systemd downloader, install the completion hook from this checkout after rebuilding OfflineAcademy:
+
+```bash
+bash scripts/install-download-hook.sh polito-videolessons.service http://127.0.0.1:6969
+```
+
+This installs `/etc/systemd/system/polito-videolessons.service.d/offlineacademy-scan.conf` and reloads systemd. The existing download command and timer are preserved. `ExecStopPost` calls `scripts/scan-after-download.py`, which runs a quick scan using the platform's configured course directory. Completed lessons are also imported after a partial download failure; cancellation and signal termination skip the scan. The helper retries temporary HTTP failures three times and records scan errors in the downloader's journal:
+
+```bash
+journalctl -u polito-videolessons.service -n 50 --no-pager
+python3 scripts/scan-after-download.py --url http://127.0.0.1:6969
+```
+
+Keep the checkout at its installed path. To remove the hook, delete that drop-in and run `sudo systemctl daemon-reload`.
+
+To verify the importer against a disposable database:
+
+```bash
+mkdir -p /tmp/offlineacademy-nested-test
+DATABASE_URL=file:/tmp/offlineacademy-nested-test/test.db npx prisma db push
+DATABASE_URL=file:/tmp/offlineacademy-nested-test/test.db NODE_OPTIONS=--conditions=react-server npx tsx scripts/verify-nested-courses.ts
+```
+
 ### Subtitles
 
 OfflineAcademy supports subtitle files stored beside the matching video. `.vtt` files are served directly; `.srt` files are detected and converted to browser-compatible WebVTT when served to the video player.
@@ -521,7 +623,7 @@ npx next start -p 6969
 
 ```bash
 git pull
-docker compose up --build -d
+./docker-up.sh
 ```
 
 ---

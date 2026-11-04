@@ -39,6 +39,8 @@ export async function getLocalCourseThumbnailPath(coursePath: string): Promise<s
         }
       }
     }
+    const exportedCover = join(coursePath, 'assets', 'course-cover.jpg')
+    if ((await stat(exportedCover).catch(() => null))?.isFile()) return exportedCover
   } catch {
     // coursePath may not exist yet or be unreadable
   }

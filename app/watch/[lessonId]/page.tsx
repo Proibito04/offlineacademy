@@ -3,6 +3,9 @@ import { prisma } from '@/lib/prisma'
 import { WatchPageClient } from './WatchPageClient'
 import { ensureModuleQuizCache } from '@/lib/quiz'
 import { join } from 'path'
+import { getVideoPlayerType } from '@/lib/video-player-settings'
+
+export const dynamic = 'force-dynamic'
 
 interface WatchPageProps {
   params: Promise<{ lessonId: string }>
@@ -19,6 +22,7 @@ export default async function WatchPage({ params, searchParams }: WatchPageProps
       where: { id: lessonId },
       include: { 
         module: true,
+        resources: { orderBy: { order: 'asc' } },
         progress: {
           where: { userId: 'local-user' },
         },
@@ -44,13 +48,16 @@ export default async function WatchPage({ params, searchParams }: WatchPageProps
       notFound()
     }
 
-    const quizSourceSetting = await prisma.setting.findUnique({ where: { key: 'quizApiSource' } })
+    const [quizSourceSetting, videoPlayerSetting] = await Promise.all([
+      prisma.setting.findUnique({ where: { key: 'quizApiSource' } }),
+      prisma.setting.findUnique({ where: { key: 'videoPlayer' } }),
+    ])
     const quizSource = quizSourceSetting?.value === 'the-trivia-api'
       ? 'the-trivia-api'
       : 'quizapi'
     const quizCacheResult = lesson.type === 'QUIZ'
       ? await ensureModuleQuizCache({
-          modulePath: join(course.path, lesson.module.name),
+          modulePath: join(course.path, lesson.module.directory ?? lesson.module.name),
           topic: lesson.module.name,
           source: quizSource,
         })
@@ -93,6 +100,7 @@ export default async function WatchPage({ params, searchParams }: WatchPageProps
 
     // Build response data
     const data = {
+      videoPlayer: getVideoPlayerType(videoPlayerSetting?.value),
       lesson: {
         ...lesson,
         progress: lesson.progress[0] ? {

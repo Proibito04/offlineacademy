@@ -1,20 +1,28 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { z } from 'zod'
+import { getCoursesRootPath, getEnvironmentCoursesRoot } from '@/lib/course-settings'
+import { getVideoPlayerType, VIDEO_PLAYER_TYPES } from '@/lib/video-player-settings'
 
-const SETTINGS_KEYS = ['coursesRoot', 'autoFetchQuizzes', 'quizApiSource', 'quizApiKey'] as const
+export const dynamic = 'force-dynamic'
+
+const SETTINGS_KEYS = ['coursesRoot', 'autoFetchQuizzes', 'quizApiSource', 'quizApiKey', 'videoPlayer'] as const
 const SETTINGS_KEYS_ARRAY: string[] = [...SETTINGS_KEYS]
 
 const singleSettingSchema = z.object({
   key: z.enum(['coursesRoot', 'autoFetchQuizzes', 'quizApiSource', 'quizApiKey']),
   value: z.union([z.string(), z.boolean()]),
-})
+}).or(z.object({
+  key: z.literal('videoPlayer'),
+  value: z.enum(VIDEO_PLAYER_TYPES),
+}))
 
 const bulkSettingsSchema = z.object({
   coursesRoot: z.string().min(1).optional(),
   autoFetchQuizzes: z.union([z.boolean(), z.string()]).optional(),
   quizApiSource: z.enum(['the-trivia-api', 'quizapi']).optional(),
   quizApiKey: z.string().optional(),
+  videoPlayer: z.enum(VIDEO_PLAYER_TYPES).optional(),
 })
 
 export async function GET() {
@@ -28,10 +36,8 @@ export async function GET() {
       settingsMap[s.key] = s.value
     }
 
-    // Default coursesRoot if not set
-    if (!settingsMap.coursesRoot) {
-      settingsMap.coursesRoot = './My_Courses'
-    }
+    settingsMap.coursesRoot = await getCoursesRootPath()
+    settingsMap.coursesRootSource = getEnvironmentCoursesRoot() ? 'environment' : 'settings'
 
     if (!settingsMap.autoFetchQuizzes) {
       settingsMap.autoFetchQuizzes = 'false'
@@ -43,9 +49,9 @@ export async function GET() {
 
     // Always include quizApiKey in response (empty string if not set)
     settingsMap.quizApiKey = settingsMap.quizApiKey || ''
-    console.log('[DEBUG] Settings response:', JSON.stringify(settingsMap))
+    settingsMap.videoPlayer = getVideoPlayerType(settingsMap.videoPlayer)
 
-    return NextResponse.json(settingsMap)
+    return NextResponse.json(settingsMap, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Settings fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch settings' }, { status: 500 })
@@ -55,6 +61,14 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json()
+    const environmentRoot = getEnvironmentCoursesRoot()
+    const requestedRoot = body?.key === 'coursesRoot' ? body.value : body?.coursesRoot
+    if (environmentRoot && requestedRoot !== undefined && requestedRoot !== environmentRoot) {
+      return NextResponse.json(
+        { error: 'The course directory is managed by COURSES_ROOT. Update the environment setting and restart the app.' },
+        { status: 400 }
+      )
+    }
 
     const singleParsed = singleSettingSchema.safeParse(body)
     if (singleParsed.success) {

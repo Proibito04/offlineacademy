@@ -4,14 +4,13 @@ import * as React from 'react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { Progress } from '@/components/ui/progress'
 import { Loader2, CheckCircle, AlertCircle, RefreshCw, Database, FolderOpen, Play } from 'lucide-react'
-import Link from 'next/link'
 import { Header } from '@/components/Header'
 
 export default function ScanPage() {
   const [scanning, setScanning] = useState(false)
-  const [coursesRoot, setCoursesRoot] = useState('./My_Courses')
+  const [coursesRoot, setCoursesRoot] = useState('')
+  const [directoryError, setDirectoryError] = useState('')
   const [result, setResult] = useState<{
     coursesCreated: number
     coursesUpdated: number
@@ -30,29 +29,37 @@ export default function ScanPage() {
   }
 
   React.useEffect(() => {
-    fetch('/api/settings')
-      .then(res => res.json())
-      .then(data => {
-        if (data.coursesRoot) setCoursesRoot(data.coursesRoot)
+    fetch('/api/settings', { cache: 'no-store' })
+      .then(async response => {
+        const data = await response.json().catch(() => null)
+        if (!response.ok || typeof data?.coursesRoot !== 'string' || !data.coursesRoot.trim()) {
+          throw new Error(data?.error || 'Could not load the course directory. Reload the page to try again.')
+        }
+        setCoursesRoot(data.coursesRoot)
       })
-      .catch(() => {})
+      .catch(error => setDirectoryError(error instanceof Error ? error.message : 'Could not load the course directory.'))
   }, [])
 
   const handleScan = async () => {
+    if (scanning || !coursesRoot) return
     setScanning(true)
     setResult(null)
     setLogs([])
-    addLog('Starting scan...')
+    addLog(`Starting scan of ${coursesRoot}...`)
 
     try {
-      const response = await fetch('/api/scan', { method: 'POST' })
-      const data = await response.json()
+      const response = await fetch('/api/scan', { method: 'POST', cache: 'no-store' })
+      const data = await response.json().catch(() => null)
       
-      if (!response.ok) {
-        throw new Error(data.error || 'Scan failed')
+      if (!response.ok || data?.success === false) {
+        throw new Error(data?.error || `Scan failed (HTTP ${response.status}). Check that the server is running, then try again.`)
+      }
+      if (!data || !Array.isArray(data.errors) || typeof data.duration !== 'number') {
+        throw new Error(`Scan returned an empty or invalid response (HTTP ${response.status}). Reload the page and try again.`)
       }
 
       setResult(data)
+      window.dispatchEvent(new Event('courses-scanned'))
       addLog(`Scan completed in ${data.duration}ms`)
       addLog(
         `Courses: ${data.coursesCreated} created, ${data.coursesUpdated} updated, ${data.coursesDeleted} deleted`
@@ -72,7 +79,7 @@ export default function ScanPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <Header showScanButtons={true} onQuickScan={handleScan} coffeeUrl="https://ko-fi.com/nicetry247" />
+      <Header showScanButtons={true} onQuickScan={handleScan} scanDisabled={scanning || !coursesRoot} />
       <main className="container mx-auto px-4 py-8 max-w-3xl">
         <div className="text-center mb-8">
           <div className="mx-auto mb-4 p-3 bg-primary/10 rounded-full w-fit">
@@ -80,9 +87,12 @@ export default function ScanPage() {
           </div>
           <h1 className="text-3xl font-bold mb-2">Scan Courses</h1>
           <p className="text-muted-foreground max-w-2xl mx-auto">
-            Scans your <code className="bg-muted px-1.5 py-0.5 rounded">My_Courses/</code> directory for new content. 
+            Scans your <code className="bg-muted px-1.5 py-0.5 rounded">{coursesRoot || 'configured course directory'}</code> for new content.
             Courses are detected from the folder tree below.
           </p>
+          {directoryError && (
+            <p role="alert" className="text-sm text-destructive mt-2">{directoryError}</p>
+          )}
         </div>
 
         <Card className="mb-6">
@@ -98,7 +108,7 @@ export default function ScanPage() {
           <CardContent>
             <Button 
               onClick={handleScan} 
-              disabled={scanning} 
+              disabled={scanning || !coursesRoot}
               className="w-full gap-2"
               size="lg"
             >
@@ -115,7 +125,7 @@ export default function ScanPage() {
               )}
             </Button>
             <p className="text-xs text-muted-foreground mt-2 text-center">
-              Quick scan skips video metadata for speed. For full scan with metadata, use the Scan page.
+              Quick scan skips video metadata for speed.
             </p>
           </CardContent>
         </Card>
@@ -181,7 +191,7 @@ export default function ScanPage() {
           </CardHeader>
           <CardContent>
             <pre className="bg-muted p-4 rounded text-sm overflow-x-auto text-left leading-6 whitespace-pre">
-{coursesRoot || './My_Courses'}/
+{coursesRoot || 'Configured course directory'}/
 ├── Course Name 1/
 │   ├── 01 - Introduction/
 │   │   ├── 01 - Introduction.mp4

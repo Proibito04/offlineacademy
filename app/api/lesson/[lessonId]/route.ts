@@ -15,6 +15,7 @@ export async function GET(
       where: { id: lessonId },
       include: { 
         module: true,
+        resources: { orderBy: { order: 'asc' } },
         progress: {
           where: { userId: 'local-user' },
         },

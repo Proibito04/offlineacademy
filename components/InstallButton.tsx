@@ -40,24 +40,15 @@ export function InstallButton({
         return
       }
 
-      // First, unregister all old SWs to force fresh registration
-      const regs = await navigator.serviceWorker.getRegistrations()
-      for (const reg of regs) {
-        if (reg.active?.scriptURL.includes('sw.js') && !reg.active.scriptURL.includes('v=3')) {
-          await reg.unregister()
-          console.log('Unregistered old SW:', reg.scope)
-        }
-      }
-
-      // Register fresh
-      const reg = await navigator.serviceWorker.register('/sw.js?v=3', { updateViaCache: 'none' })
+      // Use the same registration as the app so checking status does not replace it.
+      const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
       await reg.update()
       
       const controlling = !!navigator.serviceWorker.controller
       let swVersion = 'unknown'
 
       try {
-        const res = await fetch('/sw.js?v=3')
+        const res = await fetch('/sw.js', { cache: 'no-store' })
         const text = await res.text()
         const match = text.match(/version\s+(\d+)/i) || text.match(/v(\d+)/i)
         if (match) swVersion = match[1]

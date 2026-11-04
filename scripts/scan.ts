@@ -17,6 +17,7 @@ async function main() {
   console.log('  Duration: ' + duration + 'ms')
 
   if (result.errors.length > 0) {
+    process.exitCode = 1
     console.log('\nErrors:')
     result.errors.forEach(err => console.log('  - ' + err))
   }

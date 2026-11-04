@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Search, Settings, Plus, BookOpen, BarChart2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { LessonNotifications } from '@/components/LessonNotifications'
 
 interface HeaderProps {
   showSearchFilter?: boolean
@@ -15,7 +16,7 @@ interface HeaderProps {
   onSearchClick?: () => void
   onFilterClick?: () => void
   onQuickScan?: () => void
-  coffeeUrl?: string
+  scanDisabled?: boolean
 }
 
 export function Header({ 
@@ -27,20 +28,20 @@ export function Header({
   onSearchClick,
   onFilterClick,
   onQuickScan,
-  coffeeUrl,
+  scanDisabled = false,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false)
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-white/5 bg-background/80 backdrop-blur-xl">
       <div className="container mx-auto px-4 py-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             {/* Back button - only on course/watch pages */}
             {showBackButton && backHref && (
               <Link 
                 href={backHref} 
-                className="header-control hover:text-primary hover:bg-primary/10 px-3 py-2"
+                className="header-control shrink-0 hover:text-primary hover:bg-primary/10 px-3 py-2"
                 aria-label="Back"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -51,24 +52,17 @@ export function Header({
               </Link>
             )}
             
-            {/* Logo - Text + Icon */}
-            <Link href="/" className="flex items-center gap-3" aria-label="OfflineAcademy Home">
-              <img 
-                src="/logo.png" 
-                alt="OfflineAcademy" 
-                className="h-10 w-auto object-contain transition-all duration-300"
-                width="120"
-                height="40"
-              />
-              <div>
-                <h1 className="text-xl font-bold bg-gradient-to-r from-white via-primary to-accent bg-clip-text text-transparent">
+            <Link href="/" className="min-w-0" aria-label="OfflineAcademy Home">
+              <div className="min-w-0">
+                <h1 className="truncate text-lg sm:text-xl font-bold bg-gradient-to-r from-white via-primary to-accent bg-clip-text text-transparent">
                   OfflineAcademy
                 </h1>
-                <p className="text-xs text-muted-foreground font-medium">Your Offline Learning Hub</p>
+                <p className="truncate text-xs text-muted-foreground font-medium">Your Offline Learning Hub</p>
               </div>
             </Link>
           </div>
 
+          <div className="flex shrink-0 items-center gap-1.5">
           {/* Desktop Controls */}
           <div className="hidden md:flex items-center gap-1.5">
             {showSearchFilter && (
@@ -97,7 +91,7 @@ export function Header({
                     size="sm" 
                     className="btn-premium-primary"
                     onClick={onQuickScan}
-                    disabled={false}
+                    disabled={scanDisabled}
                   >
                     <svg className="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M23 4v6h-6"></path>
@@ -120,25 +114,20 @@ export function Header({
             )}
 
             <ThemeToggle />
-            <Link href="/settings">
-              <Button variant="ghost" size="icon" className="header-control" aria-label="Settings">
-                <svg className="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="3"></circle>
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06-.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06-.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0-1.51 1H3a2 2 0 0 1-2 2 2 2 0 0 1-2-2V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09z"></path>
-                </svg>
-              </Button>
-            </Link>
+            <Button asChild variant="outline" size="sm" className="gap-2">
+              <Link href="/settings">
+                <Settings className="h-4 w-4" aria-hidden="true" />
+                Settings
+              </Link>
+            </Button>
             <Link href="/analytics" className="header-control p-1.5">
               <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center border border-primary/20">
                 <BarChart2 className="h-5 w-5 text-primary" />
               </div>
             </Link>
-            {coffeeUrl ? (
-              <Link href={coffeeUrl} target="_blank" rel="noreferrer noopener" className="header-control p-1.5">
-                <img src="/ko-fi-icon.gif" alt="Support on Ko-fi" className="h-8 w-8 object-contain" />
-              </Link>
-            ) : null}
           </div>
+
+          <LessonNotifications />
 
           {/* Mobile Menu Button */}
           <div className="md:hidden">
@@ -162,6 +151,7 @@ export function Header({
                 </svg>
               )}
             </Button>
+          </div>
           </div>
         </div>
 
@@ -190,6 +180,7 @@ export function Header({
                     <Button 
                       variant="default"
                       className="justify-start w-full btn-premium-primary"
+                      disabled={scanDisabled}
                       onClick={() => {
                         onQuickScan()
                         setMobileMenuOpen(false)

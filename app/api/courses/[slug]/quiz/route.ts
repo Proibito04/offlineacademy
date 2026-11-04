@@ -32,7 +32,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       const results: Array<{ module: string; status: 'ok' | 'skipped'; error?: string }> = []
 
       for (const module of course.modules) {
-        const modulePath = join(course.path, module.name)
+        const modulePath = join(course.path, module.directory ?? module.name)
         try {
           const generated = await ensureModuleQuizCache({
             modulePath,
@@ -83,7 +83,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
         return NextResponse.json({ error: 'Missing quiz JSON' }, { status: 400 })
       }
 
-      const modulePath = join(course.path, targetModule.name)
+      const modulePath = join(course.path, targetModule.directory ?? targetModule.name)
       const cachePath = join(modulePath, QUIZ_CACHE_FILE)
       await writeQuizCache(cachePath, quiz as never)
 
@@ -117,7 +117,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
 
       if (moduleName === '__all__') {
         const moduleIds = course.modules.map((module) => module.id)
-        const modulePaths = course.modules.map((module) => join(course.path, module.name, QUIZ_CACHE_FILE))
+        const modulePaths = course.modules.map((module) => join(course.path, module.directory ?? module.name, QUIZ_CACHE_FILE))
 
         try {
           await prisma.lesson.deleteMany({ where: { moduleId: { in: moduleIds }, slug: 'quiz' } })
@@ -144,7 +144,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
         return NextResponse.json({ error: 'Module not found', availableModules: course.modules.map((item) => item.name) }, { status: 404 })
       }
 
-      const modulePath = join(course.path, targetModule.name)
+      const modulePath = join(course.path, targetModule.directory ?? targetModule.name)
       const cachePath = join(modulePath, QUIZ_CACHE_FILE)
 
       try {
