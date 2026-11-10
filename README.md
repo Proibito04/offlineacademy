@@ -86,8 +86,8 @@ OfflineAcademy is designed for **single-user local/LAN deployments**: home serve
 To verify cover storage and the API using a fresh disposable database:
 
 ```bash
-DATABASE_URL=file:/tmp/offlineacademy-cover-test.db npx prisma db push
-DATABASE_URL=file:/tmp/offlineacademy-cover-test.db NODE_OPTIONS=--conditions=react-server node --import tsx scripts/verify-covers.ts
+DATABASE_URL=file:/tmp/offlineacademy-cover-test.db bun --bun prisma db push
+DATABASE_URL=file:/tmp/offlineacademy-cover-test.db bun --conditions=react-server scripts/verify-covers.ts
 ```
 
 ### Video Learning Experience
@@ -141,7 +141,7 @@ DATABASE_URL=file:/tmp/offlineacademy-cover-test.db NODE_OPTIONS=--conditions=re
 
 - Docker Hub image for the fastest install.
 - Docker Compose support for repeatable local/LAN deployment.
-- Local Node.js deployment for development or customization.
+- Local Bun deployment for development or customization.
 - Portable folder mounts for courses and database.
 - Suitable for trusted LAN/homelab environments.
 
@@ -182,8 +182,8 @@ Frontend      Next.js 14, React 18, TypeScript
 Styling       Tailwind CSS, Radix UI
 Database      SQLite
 ORM           Prisma
-Runtime       Node.js
-Deploy        Docker Hub / Docker Compose recommended; local Node.js supported
+Runtime       Bun 1.4.4
+Deploy        Docker Hub / Docker Compose recommended; local Bun supported
 ```
 
 ---
@@ -192,7 +192,7 @@ Deploy        Docker Hub / Docker Compose recommended; local Node.js supported
 
 Docker is the recommended way to run OfflineAcademy.
 
-It avoids local Node.js setup, uses the published image, and keeps your courses and database safely mounted outside the container.
+It avoids local runtime setup, uses the published image, and keeps your courses and database safely mounted outside the container.
 
 ### Prerequisites
 
@@ -307,14 +307,13 @@ volumes:
 
 The `prisma_data` directory safely persists the SQLite database. The container creates and manages `dev.db` inside `/app/prisma/data`, so users do not need to pre-create an empty database file.
 
-### Local Node.js development
+### Local Bun development
 
 Use this for development, debugging, or source-level customization.
 
 #### Prerequisites
 
-- Node.js 18+ recommended
-- npm
+- [Bun 1.4.4](https://bun.com/docs/installation) (pinned in `.bun-version`)
 - A folder containing your course videos
 
 #### 1. Clone the repository
@@ -339,19 +338,22 @@ NEXT_PUBLIC_APP_URL="http://localhost:6969"
 QUIZAPI_KEY=""
 ```
 
-For non-Docker local Node.js development, use paths that exist on your local machine, such as `DATABASE_URL="file:./prisma/dev.db"` and `COURSES_ROOT="./My_Courses"`.
+For non-Docker local Bun development, use paths that exist on your local machine, such as `DATABASE_URL="file:./prisma/dev.db"` and `COURSES_ROOT="./My_Courses"`.
 
 #### 3. Install dependencies
 
 ```bash
-npm ci
+bun --version # Use 1.4.4, matching .bun-version and the Docker image.
+bun install --frozen-lockfile
 ```
+
+`bun.lock` is the dependency lockfile. Use `bun add`, `bun remove`, and `bun update` to change dependencies, and commit the resulting `package.json` and `bun.lock` together. Bun runs the app, TypeScript scripts, and workers directly. Docker installs build tools in a separate stage and copies only production dependencies into the runtime image.
 
 #### 4. Prepare the database
 
 ```bash
-npx prisma generate
-npx prisma db push
+bun --bun prisma generate
+bun --bun prisma db push
 ```
 
 #### 5. Add courses
@@ -365,9 +367,11 @@ Place your course folders inside `My_Courses`.
 #### 6. Build and run
 
 ```bash
-npm run build
-npx next start -p 6969
+bun run build
+bun run start --port 6969
 ```
+
+For development, run `bun run dev` and open `http://localhost:5001`. Run `bun run typecheck` to check TypeScript without building the app.
 
 ### Custom Course Folder, NAS, or USB Drive
 
@@ -554,8 +558,8 @@ To verify the importer against a disposable database:
 
 ```bash
 mkdir -p /tmp/offlineacademy-nested-test
-DATABASE_URL=file:/tmp/offlineacademy-nested-test/test.db npx prisma db push
-DATABASE_URL=file:/tmp/offlineacademy-nested-test/test.db NODE_OPTIONS=--conditions=react-server npx tsx scripts/verify-nested-courses.ts
+DATABASE_URL=file:/tmp/offlineacademy-nested-test/test.db bun --bun prisma db push
+DATABASE_URL=file:/tmp/offlineacademy-nested-test/test.db bun --conditions=react-server scripts/verify-nested-courses.ts
 ```
 
 ### Subtitles
@@ -608,15 +612,15 @@ Important user data:
 
 ## Updating
 
-### Local Node.js
+### Local Bun
 
 ```bash
 git pull
-npm ci
-npx prisma generate
-npx prisma db push
-npm run build
-npx next start -p 6969
+bun install --frozen-lockfile
+bun --bun prisma generate
+bun --bun prisma db push
+bun run build
+bun run start --port 6969
 ```
 
 ### Docker

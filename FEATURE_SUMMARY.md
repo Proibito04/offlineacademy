@@ -166,7 +166,7 @@ model Setting {
 
 ```bash
 cd /home/afterhours/OfflineU2
-npm run dev          # Starts on http://localhost:5001
+bun run dev          # Starts on http://localhost:5001
 ```
 
 ---

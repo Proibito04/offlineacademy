@@ -1,8 +1,8 @@
-#!/usr/bin/env tsx
+#!/usr/bin/env bun
 /**
  * Course Metadata & Thumbnail Downloader
  * Downloads thumbnails for courses based on their topics (Jenkins, Terraform, etc.)
- * Usage: npx tsx scripts/download-thumbnails.ts
+ * Usage: bun scripts/download-thumbnails.ts
  */
 
 import { join } from 'path'

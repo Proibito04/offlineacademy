@@ -77,7 +77,7 @@ Language codes should be normalized to lowercase except region suffixes may rema
 - The user can choose subtitle language or turn subtitles off from the player UI.
 - Existing single subtitle files still work.
 - Existing watch sidebar, bookmarks, speed selector, fullscreen, PiP, and tap-to-toggle behavior are not removed or regressed.
-- `npm run build` passes.
+- `bun run build` passes.
 - README and scan-page folder examples document the new pattern.
 
 ---
@@ -143,14 +143,14 @@ Lesson.subtitles relation
 Run:
 
 ```bash
-npm run db:push
-npx prisma generate
+bun run db:push
+bun --bun prisma generate
 ```
 
 Verify:
 
 ```bash
-npm run build
+bun run build
 ```
 
 ### Scanner
@@ -388,13 +388,13 @@ Recommended for first implementation: implement VTT fully and keep SRT backward-
 **Verification:**
 
 ```bash
-npm run build
+bun run build
 ```
 
 If script is added:
 
 ```bash
-npx tsx scripts/verify-subtitle-parser.ts
+bun scripts/verify-subtitle-parser.ts
 ```
 
 Expected: parser examples pass.
@@ -417,9 +417,9 @@ Expected: parser examples pass.
 4. Run:
 
 ```bash
-npm run db:push
-npx prisma generate
-npm run build
+bun run db:push
+bun --bun prisma generate
+bun run build
 ```
 
 **Expected:** Prisma client builds successfully and app compiles.
@@ -479,7 +479,7 @@ Run scan and verify DB has two subtitle tracks for the lesson.
 **Verification:**
 
 ```bash
-npm run build
+bun run build
 ```
 
 Expected: TypeScript passes.
@@ -516,7 +516,7 @@ Expected: TypeScript passes.
 **Verification:**
 
 ```bash
-npm run build
+bun run build
 ```
 
 Manual browser check:
@@ -556,7 +556,7 @@ Manual browser check:
 **Verification:**
 
 ```bash
-npm run build
+bun run build
 ```
 
 ---
@@ -568,7 +568,7 @@ npm run build
 **Commands:**
 
 ```bash
-npm run build
+bun run build
 git status --short
 ```
 

@@ -13,7 +13,30 @@ on:
       - '.env.example'
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check TypeScript
+        run: bun run typecheck
+
+      - name: Verify service worker and subtitles under Bun
+        run: |
+          bun run verify:service-worker
+          bun scripts/verify-subtitle-parser.ts
+
   build-and-push:
+    needs: verify
     runs-on: ubuntu-latest
 
     steps:
