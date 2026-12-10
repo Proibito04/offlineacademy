@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 interface Toast {
@@ -44,7 +45,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
 function ToastViewport({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id: string) => void }) {
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2">
+    <div className="fixed bottom-4 left-4 right-4 z-50 flex flex-col gap-2 sm:left-auto">
       {toasts.map((t) => (
         <ToastItem key={t.id} toast={t} onDismiss={onDismiss} />
       ))}
@@ -56,21 +57,21 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
   return (
     <div
       className={cn(
-        'flex items-start gap-3 p-4 rounded-lg border bg-card shadow-lg min-w-[280px] max-w-sm animate-in slide-in-from-bottom-2',
-        toast.variant === 'destructive' && 'border-red-500/50 bg-red-500/10 text-red-500'
+        'flex items-start gap-3 p-4 rounded-lg border bg-card shadow-md w-full sm:w-80 animate-in fade-in duration-150',
+        toast.variant === 'destructive' && 'border-destructive/30 bg-card text-destructive'
       )}
     >
       <div className="flex-1">
         {toast.title && <div className="font-medium">{toast.title}</div>}
         {toast.description && <div className="text-sm opacity-90 mt-0.5">{toast.description}</div>}
       </div>
-      <button
+      <Button variant="ghost" size="icon"
         onClick={() => onDismiss(toast.id)}
-        className="text-muted-foreground hover:text-foreground shrink-0"
+        className="h-6 w-6 text-muted-foreground"
         aria-label="Dismiss"
       >
         <X className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   )
 }

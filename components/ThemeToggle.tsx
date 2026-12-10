@@ -2,9 +2,8 @@
 
 import * as React from 'react'
 import { createContext, useContext, useEffect, useState, useCallback } from 'react'
-import { Sun, Moon, Monitor, ChevronDown } from 'lucide-react'
+import { Sun, Moon, Monitor } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 
 type Theme = 'light' | 'dark' | 'system'
 
@@ -119,13 +118,6 @@ export function ThemeToggle() {
       >
         {themes.find(t => t.value === resolvedTheme)?.icon || <Monitor className="h-4 w-4" />}
       </Button>
-      
-      {/* Tooltip */}
-      <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 opacity-0 invisible transition-all group-hover:opacity-100 group-hover:visible pointer-events-none">
-        <div className="bg-muted px-2 py-1 rounded text-xs text-muted-foreground whitespace-nowrap">
-          Theme: {theme.charAt(0).toUpperCase() + theme.slice(1)}
-        </div>
-      </div>
     </div>
   )
 }

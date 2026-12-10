@@ -24,6 +24,9 @@ export async function POST(request: Request) {
 
     const { lessonId, courseId, moduleId, score, totalQuestions, passed } = parsed.data
 
+    const lesson = await prisma.lesson.findFirst({ where: { id: lessonId, moduleId, module: { courseId } }, select: { type: true } })
+    if (!lesson || lesson.type === 'EXERCISE') return NextResponse.json({ error: 'Invalid quiz lesson.' }, { status: 400 })
+
     const quizAttempt = await prisma.quizAttempt.upsert({
       where: {
         userId_lessonId: {

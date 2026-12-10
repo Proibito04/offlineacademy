@@ -22,7 +22,7 @@ COPY prisma ./prisma
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile
 
-# Schema initialization needs Prisma, but no build tools.
+# Workers and schema initialization need Prisma, but no build tools.
 FROM base AS production-deps
 COPY package.json bun.lock ./
 COPY prisma ./prisma
@@ -50,6 +50,10 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=6767
 ENV HOSTNAME=0.0.0.0
 
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg poppler-utils \
+  && rm -rf /var/lib/apt/lists/*
+
 # Copy the standalone server and build, then install its production dependencies
 # once below. Copying standalone/node_modules as well would duplicate those files
 # in separate image layers.
@@ -64,6 +68,12 @@ COPY --from=builder --chown=${LOCAL_UID}:${LOCAL_GID} /app/prisma ./prisma
 COPY --from=production-deps --chown=${LOCAL_UID}:${LOCAL_GID} /app/node_modules ./node_modules
 COPY --from=production-deps --chown=${LOCAL_UID}:${LOCAL_GID} /app/package.json ./package.json
 COPY --from=production-deps --chown=${LOCAL_UID}:${LOCAL_GID} /app/bun.lock ./bun.lock
+
+# Worker and portable batch commands run outside Next.js standalone tracing.
+# Include their TypeScript sources and path aliases explicitly.
+COPY --from=builder --chown=${LOCAL_UID}:${LOCAL_GID} /app/scripts ./scripts
+COPY --from=builder --chown=${LOCAL_UID}:${LOCAL_GID} /app/lib ./lib
+COPY --from=builder --chown=${LOCAL_UID}:${LOCAL_GID} /app/tsconfig.json ./tsconfig.json
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh \

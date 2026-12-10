@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { readdir, stat } from 'fs/promises'
 import { join, relative, extname, basename, dirname } from 'path'
 import { getMimeType, getLessonType, slugify } from '@/lib/utils'
-import { getVideoDuration, generateVideoThumbnail, checkVideoTools } from '@/lib/video-utils'
+import { scanVideoMetadata } from '@/lib/video-metadata'
 import { getCourseThumbnail } from '@/lib/thumbnail-index'
 import { getLocalThumbnailUrl } from '@/lib/thumbnail-index-server'
 import { ensureModuleQuizCache, syncQuizLessonFromCache, shouldSkipQuizGeneration } from '@/lib/quiz'
@@ -14,7 +14,11 @@ import { existsSync } from 'fs'
 import { getCoursesRootPath } from '@/lib/course-settings'
 import { discoverCourseLayout, type DiscoveredModule } from '@/lib/course-layout'
 import { saveImportedLesson } from '@/lib/lesson-import'
+import { courseLessonStateKey, readCourseLessonState, RemovedCourseLessonError } from '@/lib/course-lesson-state'
+import { isLessonUploadPath } from '@/lib/lesson-upload-storage'
 import { hasCustomCourseCover } from '@/lib/course-cover'
+import { initializeTranscriptionQueue, queueLessonTranscription } from '@/lib/transcript-store'
+import { databaseWrite } from '@/lib/background-jobs'
 
 export { getCoursesRootPath } from '@/lib/course-settings'
 
@@ -87,6 +91,8 @@ interface ScanResult {
   modulesUpdated: number
   lessonsCreated: number
   lessonsUpdated: number
+  videosScanned: number
+  videosUpdated: number
   errors: string[]
 }
 
@@ -187,6 +193,7 @@ const COURSE_METADATA_MAPPINGS: Record<string, CourseMetadata> = {
 }
 
 interface ScanOptions {
+  // Explicit opt-out for discovery-only callers. Ordinary quick scans fill missing durations.
   skipVideoMetadata?: boolean
   maxConcurrency?: number
   maxLessonsPerCourse?: number
@@ -247,12 +254,11 @@ interface ScanOptions {
   maxModulesPerCourse?: number
   autoFetchQuizzes?: boolean
   quizApiSource?: 'the-trivia-api' | 'quizapi'
+  batchSize?: number
 }
 
 async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
   const { 
-    skipVideoMetadata = true, 
-    maxConcurrency = 8,
     maxLessonsPerCourse = 500,
     maxModulesPerCourse = 50,
     batchSize = 50,
@@ -268,6 +274,8 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
     modulesUpdated: 0,
     lessonsCreated: 0,
     lessonsUpdated: 0,
+    videosScanned: 0,
+    videosUpdated: 0,
     errors: [],
   }
 
@@ -278,6 +286,8 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
       result.errors.push('Courses root directory not found: ' + coursesRoot)
       return result
     }
+
+    await initializeTranscriptionQueue()
 
     // Get all existing courses in one query to avoid N+1
     const existingCourses = await prisma.course.findMany({
@@ -291,6 +301,9 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
 
     const courseDirs = await readdir(coursesRoot, { withFileTypes: true })
     let courses = courseDirs.filter(d => d.isDirectory() && !d.name.startsWith('.') && !hiddenCourseSlugs.has(slugify(d.name)))
+    // A folder that is present but looks empty (unreadable, still syncing, a bare
+    // mount point) is skipped below; it must never count as a removed course.
+    const presentSlugs = new Set(courses.map(course => slugify(course.name)))
 
     // Discover content before changing the database; nested and flat courses share one model.
     const layouts = new Map<string, Awaited<ReturnType<typeof discoverCourseLayout>>>()
@@ -299,7 +312,8 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
       const coursePath = join(coursesRoot, courseDir.name)
       const layout = await discoverCourseLayout(coursePath)
       layouts.set(courseDir.name, layout)
-      if (layout.modules.length) {
+      const managedCourse = existingCourseMap.get(slugify(courseDir.name))
+      if (layout.modules.length || (managedCourse && await readCourseLessonState(managedCourse.id))) {
         strictCourses.push(courseDir)
       } else {
         result.errors.push(`Skipping empty course folder: ${courseDir.name}`)
@@ -403,14 +417,42 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
       }
     }
 
-    const foundSlugs = new Set(courses.map((c) => slugify(c.name)))
-    const staleCourses = existingCourses.filter((c) => !c.hidden && !foundSlugs.has(c.slug))
+    const staleCourses = existingCourses.filter((c) => !c.hidden && !presentSlugs.has(c.slug))
     if (staleCourses.length > 0) {
-      const staleIds = staleCourses.map((c) => c.id)
-      await prisma.course.deleteMany({
-        where: { id: { in: staleIds } },
-      })
-      result.coursesDeleted = staleCourses.length
+      const candidates = staleCourses.map(course => course.id)
+      const [lessons, imports] = await Promise.all([
+        prisma.lesson.findMany({ where: { module: { courseId: { in: candidates } } },
+          select: { filePath: true, module: { select: { courseId: true } } } }),
+        prisma.exerciseImport.findMany({ where: { courseId: { in: candidates }, status: { not: 'cancelled' } }, distinct: ['courseId'], select: { courseId: true } }),
+      ])
+      // Keep courses with app-owned lessons, imports, or files when a mount is missing.
+      const retained = new Set(imports.map(item => item.courseId))
+      for (const lesson of lessons) if (isLessonUploadPath(lesson.filePath)) retained.add(lesson.module.courseId)
+      const staleIds = candidates.filter(id => !retained.has(id))
+      // Deleting a course cascades to the learner's history. Keep any course the
+      // learner has used, so a renamed folder or failed mount cannot erase it.
+      const lessonHistory = {
+        OR: [
+          { progress: { some: {} } }, { bookmarks: { some: {} } }, { quizAttempts: { some: {} } },
+          { note: { isNot: null } }, { attachments: { some: {} } },
+          { exerciseVersions: { some: { attempts: { some: {} } } } },
+        ],
+      }
+      result.coursesDeleted = await databaseWrite(() => prisma.$transaction(async tx => {
+        const where = {
+          id: { in: staleIds }, hidden: false, files: { none: {} },
+          progress: { none: {} }, bookmarks: { none: {} },
+          modules: { none: { lessons: { some: lessonHistory } } },
+        }
+        const removable = await tx.course.findMany({ where, select: { id: true } })
+        if (!removable.length) return 0
+        await tx.setting.deleteMany({ where: { key: { in: removable.map(course => courseLessonStateKey(course.id)) } } })
+        return (await tx.course.deleteMany({ where })).count
+      }))
+      const kept = staleCourses.length - result.coursesDeleted
+      if (kept > 0) {
+        result.errors.push(`Kept ${kept} course(s) whose folder is missing because they have your progress, notes or files. Restore the folder or delete the course to remove them.`)
+      }
     }
 
   } catch (error) {
@@ -421,11 +463,28 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
 }
 
 export async function scanCoursesDirectory(options: ScanOptions = {}): Promise<ScanResult> {
-  return scanCourses({ skipVideoMetadata: true, maxConcurrency: 6, ...options }) // Fast scan with concurrency
+  return scanCoursesWithMetadata(options, false)
 }
 
 export async function scanCoursesFull(options: ScanOptions = {}): Promise<ScanResult> {
-  return scanCourses({ skipVideoMetadata: false, maxConcurrency: 3, ...options }) // Full scan with metadata, lower concurrency for resource limits
+  return scanCoursesWithMetadata(options, true)
+}
+
+async function scanCoursesWithMetadata(options: ScanOptions, refresh: boolean): Promise<ScanResult> {
+  const result = await scanCourses(options)
+  if (options.skipVideoMetadata === true && !refresh) return result
+
+  try {
+    // Inspect saved videos after discovery, including hidden courses and uploads
+    // outside the imported directory tree. Metadata writes preserve lesson history.
+    const metadata = await scanVideoMetadata({ refresh })
+    result.videosScanned = metadata.videosScanned
+    result.videosUpdated = metadata.videosUpdated
+    result.errors.push(...metadata.errors)
+  } catch (error) {
+    result.errors.push('Failed to scan video metadata: ' + error)
+  }
+  return result
 }
 
 async function scanModules(
@@ -458,17 +517,21 @@ async function scanModules(
       else result.modulesCreated++
       await scanLessons(courseId, module.id, discovered, coursesRoot, result, maxLessonsPerCourse, autoFetchQuizzes, quizApiSource)
     }
-    // Retire unviewed metadata/pages that older scanners exposed as separate lessons.
+    // Retire unused metadata/pages that older scanners exposed as separate lessons.
     const contentPaths = modules.flatMap(module => module.lessons)
       .flatMap(lesson => lesson.contentPath ? [relative(coursesRoot, lesson.contentPath).replace(/\\/g, '/')] : [])
     await prisma.lesson.deleteMany({ where: {
       module: { courseId },
       OR: [{ fileName: 'lesson.json' }, { filePath: { in: contentPaths } }],
       progress: { none: {} }, bookmarks: { none: {} }, quizAttempts: { none: {} }, quiz: null,
+      note: null, attachments: { none: {} }, courseFileLinks: { none: {} },
     } })
-    await prisma.module.deleteMany({ where: {
-      courseId, lessons: { none: {} }, progress: { none: {} }, bookmarks: { none: {} },
-    } })
+    // An emptied module remains a valid destination in a course the user manages.
+    if (!await readCourseLessonState(courseId)) {
+      await prisma.module.deleteMany({ where: {
+        courseId, lessons: { none: {} }, progress: { none: {} }, bookmarks: { none: {} },
+      } })
+    }
   } catch (error) {
     result.errors.push('Failed to scan modules for course ' + courseSlug + ': ' + error)
   }
@@ -541,18 +604,25 @@ async function scanLessons(
       const subtitleTracks = subtitleMaps.get(dirname(file.filePath))?.get(baseName) || []
       const defaultSubtitle = subtitleTracks.find(track => track.isDefault) || subtitleTracks[0] || null
 
-      const { lesson, created } = await saveImportedLesson(courseId, {
-        title: file.title,
-        slug: lessonSlug,
-        order: index,
-        filePath: relativePath,
-        fileName: basename(file.filePath),
-        mimeType,
-        type: lessonType,
-        contentPath: file.contentPath ? relative(coursesRoot, file.contentPath).replace(/\\/g, '/') : null,
-        subtitlePath: defaultSubtitle?.src || null,
-        moduleId,
-      })
+      let imported
+      try {
+        imported = await saveImportedLesson(courseId, {
+          title: file.title,
+          slug: lessonSlug,
+          order: index,
+          filePath: relativePath,
+          fileName: basename(file.filePath),
+          mimeType,
+          type: lessonType,
+          contentPath: file.contentPath ? relative(coursesRoot, file.contentPath).replace(/\\/g, '/') : null,
+          subtitlePath: defaultSubtitle?.src || null,
+          moduleId,
+        })
+      } catch (error) {
+        if (error instanceof RemovedCourseLessonError) continue
+        throw error
+      }
+      const { lesson, created } = imported
 
       await prisma.$transaction([
         prisma.lessonResource.deleteMany({ where: { lessonId: lesson.id } }),
@@ -575,6 +645,13 @@ async function scanLessons(
           },
         })),
       ])
+
+      try {
+        await queueLessonTranscription(lesson.id, { created })
+      } catch (error) {
+        // Media remains playable even if queueing fails; the next scan can recover it.
+        result.errors.push(`Failed to queue transcription for ${relativePath}: ${error}`)
+      }
 
       lessonRecords.push({ slug: lessonSlug, baseName, created })
     }
@@ -611,8 +688,8 @@ async function scanLessons(
         if (quizSync.created) result.lessonsCreated += 1
         else result.lessonsUpdated += 1
       }
-    } else {
-      await prisma.lesson.deleteMany({ where: { moduleId, slug: 'quiz' } }).catch(() => {})
+    } else if (!await readCourseLessonState(courseId)) {
+      await prisma.lesson.deleteMany({ where: { moduleId, type: 'QUIZ', slug: 'quiz', note: null, attachments: { none: {} }, courseFileLinks: { none: {} } } }).catch(() => {})
     }
   } catch (error) {
     result.errors.push('Failed to scan lessons: ' + error)

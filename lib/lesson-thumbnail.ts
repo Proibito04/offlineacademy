@@ -15,6 +15,7 @@ const SYMBOLS: Record<string, { label: string; paths: string }> = {
   PDF: { label: 'Document', paths: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h6"/>' },
   HTML: { label: 'Reading', paths: '<path d="M12 5v16M12 5C8 2 4 3 2 4v15c4-2 7-1 10 2 3-3 6-4 10-2V4c-2-1-6-2-10 1z"/>' },
   IMAGE: { label: 'Image', paths: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>' },
+  EXERCISE: { label: 'Exercise', paths: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m7 9 1 1 2-3m2 2h5m-10 6 1 1 2-3m2 2h5"/>' },
   QUIZ: { label: 'Quiz', paths: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 8a3 3 0 0 1 6 1c0 2-3 2-3 4M12 17h.01"/>' },
 }
 

@@ -42,3 +42,11 @@ coverage
 
 # Misc tooling
 .vercel
+# Generated videos/audio backups live beside SQLite, outside the course library.
+**/enhanced-audio/.work-*/
+**/enhanced-audio/????????-????-????-????-????????????/
+# Uploaded course videos are persistent application data.
+**/lesson-uploads/
+
+# Local ChatGPT registration, tokens and in-flight sign-in data.
+**/chatgpt-connection/

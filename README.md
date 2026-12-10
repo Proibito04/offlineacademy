@@ -36,6 +36,7 @@
 - [CI/CD Automation](#cicd-automation)
 - [Configuration](#configuration)
 - [Course Folder Structure](#course-folder-structure)
+- [Transcripts & Generated Subtitles](#transcripts--generated-subtitles)
 - [Data & Persistence](#data--persistence)
 - [Updating](#updating)
 - [Backup](#backup)
@@ -71,12 +72,28 @@ OfflineAcademy is designed for **single-user local/LAN deployments**: home serve
 - **Delete from library** to hide/archive without deleting files.
 - **Delete from disk** when you intentionally want to remove course files.
 - Unified action menus across dashboard and course pages.
+- Open **Course settings** from a course card's three-dot menu to upload, edit, move, or remove lessons. Choose a module and insertion point to place a lesson anywhere in the course.
+
+### Managing course lessons
+
+In **Course settings**, choose **Add lesson**, upload a video, enter its title, and optionally upload a thumbnail. Choose the destination module and the lesson it should appear before, or append it to that module. Without an image, OfflineAcademy supplies its automatic numbered thumbnail. Video uploads stream directly to disk in 8 MB chunks, so large files also work through remote proxies such as Cloudflare. Uploads support MP4, MKV, WebM, MOV, AVI, M4V, FLV, and WMV files up to 20 GB. You can cancel a transfer while it is uploading; interrupted transfers report a connection error instead of waiting indefinitely. Abandoned upload data is cleared after 24 hours when the next upload starts. FFprobe validates that the file contains video; it is included in the source Docker image.
+
+Use the lesson controls to rename it, change its thumbnail, move it up or down, or move it to an exact position in another module. Moves preserve learning progress and bookmarks. Edits, ordering, and removals survive rescans. Removing a lesson requires confirmation and deletes its progress and personal materials. Imported source files are kept on disk; videos uploaded through the app are deleted when their lesson is removed.
+
+Uploaded videos are stored in `lesson-uploads` beside the SQLite database, so existing database-directory mounts persist them even with read-only course folders. Include that directory in backups. A custom `LESSON_UPLOAD_DIR` must be writable and persistently mounted for both the web app and any transcription worker.
+
+Verify lesson management against an empty disposable database:
+
+```bash
+DATABASE_URL=file:/tmp/offlineacademy-lessons-test.db bun --bun prisma db push
+DATABASE_URL=file:/tmp/offlineacademy-lessons-test.db bun --conditions=react-server scripts/verify-course-lessons.ts
+```
 
 ### Course & Lesson Covers
 
 - Use **Cover** on a course card, or **Change cover** in its menu, to upload an image or generate an illustration locally.
 - Generated covers offer four illustration styles, five color palettes, optional title text, and shuffled variations. No API key or internet connection is needed.
-- Use **Lesson cover** beneath the player, or the image button beside a lesson, to upload a custom lesson cover.
+- Use **Lesson cover** beneath the player to upload a custom lesson cover.
 - For videos, choose **From video** to preview five suggested frames from across the lesson, or use the time slider and **Capture frame** to select an exact moment. Frame capture uses the browser's video support and does not need FFmpeg.
 - Upload JPG, PNG, WebP or GIF images up to 10 MB. The preview shows the same 16:9 crop that is saved; animated uploads use their first frame.
 - Lesson covers appear in the lesson list, player poster and Continue Watching. Each lesson automatically gets the course cover with its lesson number and a symbol for video, audio, reading, document, image or quiz. Numbers follow the lesson order within each module. Custom lesson uploads and captured frames take priority.
@@ -94,18 +111,40 @@ DATABASE_URL=file:/tmp/offlineacademy-cover-test.db bun --conditions=react-serve
 
 - Browser-based playback for local video files.
 - Resume playback from the last watched position.
+- Media streams bypass the offline service worker so browser range requests and cancellation work directly.
+- Loading indicators, two automatic retries for interrupted loads, and a **Retry video** action that preserves the playback position.
 - Track lesson progress automatically. Video lessons are marked complete at 98% of playback without interrupting the video. When playback ends, choose **Go to next lesson**, **Review lesson**, or **Previous lesson**; lessons never advance automatically.
-- Continue watching card for the most recent lesson.
+- Continue Watching shows the most recent unfinished lesson from each course.
 - Mobile-friendly controls and responsive layout.
 - Playback speed controls.
+- **Migliora audio** generates a video with clearer embedded audio in the background, keeping a lossless backup of the original audio. Choose **Audio originale / Audio migliorato** without losing position or playback speed. See the [setup, storage, and verification guide](docs/enhanced-audio.md).
 - Fullscreen and picture-in-picture support where supported by the browser.
 - Keyboard shortcuts overlay.
+- Optional local Whisper transcripts, generated subtitles, and plain or timestamped copy actions at the end of each lesson page.
+
+Verify media streaming and offline-worker behavior without modifying the library:
+
+```bash
+bun run verify:streaming
+bun run verify:service-worker
+```
 
 ### Bookmarks & Learning Notes
 
+- Write and edit a personal note under **Lesson notes** on any lesson, then use **Save note** to keep it. Notes are separate from imported lesson materials and timestamp bookmarks.
+- Open **Course Files** from the course menu to upload PDFs, Word documents, PowerPoint slides, text files, or common images up to 20 MB each. Use **Lesson links** on a file to choose the lessons that use it.
+- Use **Attachments** on a lesson to upload a file or attach a file from its course. Unlinking a file from one lesson keeps it in the course. Earlier PDFs uploaded to a lesson are also available here.
+- Notes and uploaded files are stored in the persistent SQLite database and work with read-only course folders.
 - Bookmark lessons for later review.
 - Store bookmark notes alongside lessons.
 - Revisit saved moments without hunting through folders manually.
+
+Verify lesson notes and PDF storage against an empty disposable database:
+
+```bash
+DATABASE_URL=file:/tmp/offlineacademy-materials-test.db bun --bun prisma db push
+DATABASE_URL=file:/tmp/offlineacademy-materials-test.db bun --conditions=react-server scripts/verify-lesson-materials.ts
+```
 
 ### Course Organization
 
@@ -128,13 +167,24 @@ DATABASE_URL=file:/tmp/offlineacademy-cover-test.db bun --conditions=react-serve
   - modules without useful quiz topics
 - Graceful fallback handling when providers rate-limit or lack matching categories.
 
+### PDF exercise lessons
+
+1. Open **Settings → ChatGPT for exercises** on a computer. For a Raspberry Pi on Tailscale, run the SSH command shown there, open the provided loopback link, then choose **Continue with ChatGPT** and authorize plan usage. Once connected, open OfflineAcademy at its usual address on any of your devices.
+2. In a course lesson list, choose **Create exercise from PDF**. Upload one worksheet (up to 20 MB) or select an existing course PDF. Choose the destination module, position, and feedback language. You can set a default GPT model for generation and written corrections in Settings or choose a generation model for this worksheet. An explicit worksheet selection applies to every batch and retry. Available models come from the connected ChatGPT account.
+   Worksheet generation sends PDF pages to OpenAI using the connected plan. Choose **Cancel upload** during transfer or **Cancel import** in the import list to stop a queued or running job. You can submit the same PDF again as a fresh import.
+3. Open a generated section to practice. Answers autosave to the server. After submitting, review each part, including AI feedback on written answers. **Try again** starts a fresh attempt. **Attempt history** preserves the questions, answers, and scores from each attempt, including after an answer key edit. If grading pauses, open the attempt and retry the remaining corrections.
+
+The web service and the exercise import worker share the SQLite data directory. Compose starts the worker automatically. For a local Bun install, install Poppler's command-line utilities and run `bun run exercise:worker` alongside the web server with the same `DATABASE_URL`. Back up the data directory to retain imports, attempts, and the protected ChatGPT connection.
+
 ### Offline & Local-First Design
 
-- No accounts.
+- Local course access works without an account. ChatGPT is optional for exercise generation and written grading.
 - No user profiles.
 - No required cloud storage.
 - Local SQLite database via Prisma.
-- Offline-capable PWA behavior through service worker caching.
+- Open a video lesson and choose **Save for offline**. Keep the lesson open until **Ready offline** appears. The download includes the chosen audio version and available subtitle tracks.
+- Open **Downloads** to list, play, or delete videos stored in this browser on this device. Opening the app while disconnected takes you to Downloads. Deleting a download only removes the device copy. Offline playback does not update server watch history.
+- Use HTTPS when connecting from a phone or another computer. HTTP works on localhost. Available space and retention depend on browser storage, and clearing site data removes downloads.
 - Machine-scoped settings from the app UI.
 
 ### Deployment-Friendly
@@ -151,7 +201,7 @@ DATABASE_URL=file:/tmp/offlineacademy-cover-test.db bun --conditions=react-serve
 
 ### Dashboard
 
-Browse courses, continue the most recent lesson, filter your library, and see learning stats at a glance.
+Browse courses, resume each course's most recent unfinished lesson, filter your library, and see learning stats at a glance.
 
 ![OfflineAcademy dashboard](docs/screenshots/dashboard.png)
 
@@ -472,6 +522,11 @@ publishes the matching Docker image tag alongside `latest`. This keeps the publi
 | `COURSES_ROOT` | Yes | Course folder path inside the container | `/app/My_Courses` |
 | `NEXT_PUBLIC_APP_URL` | Recommended | Public app URL used by metadata and links | `http://localhost:6969` |
 | `QUIZAPI_KEY` | Optional | QuizAPI key for quiz generation | `qa_...` |
+| `WHISPER_URL` | Optional | Local whisper.cpp service URL for automatic transcripts | `http://whisper_api:8085` |
+| `WHISPER_MODEL` | Optional | Identifier of the model loaded by that service | `ggml-base.bin` |
+| `TRANSCRIPTION_ENABLED` | Optional | Enable automatic transcription when a service URL is configured | `true` |
+| `TRANSCRIPTION_BACKFILL_EXISTING` | Optional | Queue missing existing lessons during scans; defaults to false | `false` |
+| `LESSON_UPLOAD_DIR` | Optional | Persistent upload storage; defaults to `lesson-uploads` beside SQLite | `/app/prisma/data/lesson-uploads` |
 
 Settings can also be managed inside the app at:
 
@@ -503,6 +558,10 @@ My_Courses/
 Supported video extensions include common browser-playable formats such as `.mp4`, plus additional local media formats depending on browser support.
 
 ### Courses with a folder for each lesson
+
+**Quick Scan** imports new content and reads missing video durations so watched time, total duration, and progress percentages are available for newly imported videos. **Full Scan** also rechecks the duration of every saved video, including uploaded videos and videos in hidden courses. Failed probes are reported without clearing existing durations or viewing history; original course files remain read-only. FFprobe must be installed (included in the Docker image).
+
+To refresh durations without changing course discovery or lesson organization, run `bun run scan:metadata` with the app's `DATABASE_URL` and configured courses root. Add `--missing` to only fill missing durations. `bun run scan --full` performs a full course and metadata scan.
 
 The scanner also accepts nested exports directly. Keep the original folders and use **Quick Scan** after adding or updating content:
 
@@ -587,12 +646,23 @@ Language suffixes become selectable tracks in the video player settings menu. Ex
 
 ---
 
+## Transcripts & Generated Subtitles
+
+Connect a local whisper.cpp service to transcribe newly imported video and audio lessons automatically. Set the course's spoken language to English, French, Italian, or Auto. The full transcript appears below lesson navigation, notes, and references, with plain text and timestamped copy actions. Generated subtitles are selectable alongside existing tracks.
+
+Results and timestamps are saved in the persistent SQLite database, so read-only course mounts are supported and completed transcripts remain available when Whisper stops. A separate worker handles the durable queue; scans and playback do not wait for recognition. Existing lessons are not automatically backfilled by default.
+
+For an initial library, the batch CLI can read the Pi's videos through read-only SSHFS, run Whisper on a laptop, and export portable JSONL bundles for import on the Pi. It does not require copying the video library onto the laptop. See the [transcription guide](docs/transcription.md) for Docker configuration, language settings, laptop setup, benchmark measurements, resume commands, and verified import steps.
+
+---
+
 ## Data & Persistence
 
 OfflineAcademy stores app data locally.
 
 ```text
 SQLite database    prisma_data/dev.db
+Uploaded videos    prisma_data/lesson-uploads/ (or LESSON_UPLOAD_DIR)
 Course files       My_Courses/ or your configured host course mount
 Environment        .env
 Quiz cache         Course/module folders when generated
@@ -603,10 +673,14 @@ Important user data:
 - watch progress
 - bookmarks
 - bookmark notes
+- lesson notes and uploaded PDF attachments
+- uploaded lesson videos, course ordering, and removed-lesson records
 - course metadata
 - tags and categories
 - quiz records/cache
 - local app settings
+- generated transcripts, timed subtitle segments, and transcription job state
+- enhanced-audio job state, generated videos and original audio backups (`enhanced-audio/` beside SQLite; back up this directory too)
 
 ---
 
@@ -638,6 +712,7 @@ Back up these items regularly:
 
 ```text
 prisma_data/dev.db  Main SQLite database
+prisma_data/lesson-uploads/ Uploaded lesson videos (or LESSON_UPLOAD_DIR)
 .env                Local configuration and optional API key
 My_Courses/         Your source course library, if not backed up elsewhere
 ```

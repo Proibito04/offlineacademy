@@ -13,6 +13,7 @@ import {
   Star,
   Tags,
   FolderPlus,
+  FolderOpen,
   PencilLine,
   Trash2,
   Bomb,
@@ -20,13 +21,18 @@ import {
   AlertCircle,
   X,
   ImagePlus,
+  Languages,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose } from '@/components/ui/dialog'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
 import { getCourseDisplayName } from '@/lib/course-display'
 import { CoverEditor } from '@/components/CoverEditor'
 import { LessonNotifications } from '@/components/LessonNotifications'
+import { CourseTranscriptionSettings } from '@/components/CourseTranscriptionSettings'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,6 +56,7 @@ type CourseActionsProps = {
 export function CourseActions({ course, modules }: CourseActionsProps) {
   const router = useRouter()
   const [coverEditorOpen, setCoverEditorOpen] = React.useState(false)
+  const [transcriptionSettingsOpen, setTranscriptionSettingsOpen] = React.useState(false)
   const courseTitle = getCourseDisplayName(course)
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
@@ -94,7 +101,7 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
       await patchCourse({ favorited: !course.favorited })
     } catch (error) {
       console.error('Toggle favorite failed:', error)
-      setStatus({ kind: 'error', text: 'Sorry, the pin did not stick. The favorite goblin dropped it.' })
+      setStatus({ kind: 'error', text: 'Could not update the favorite. Try again.' })
     }
   }
 
@@ -215,7 +222,7 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
       await refreshLibrary()
     } catch (error) {
       console.error('Rename course failed:', error)
-      setStatus({ kind: 'error', text: 'Sorry, the rename did not stick. The little gremlin in the API tripped.' })
+      setStatus({ kind: 'error', text: 'Could not rename the course. Try again.' })
     }
   }
 
@@ -243,18 +250,20 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
     } catch (error) {
       console.error('Delete course failed:', error)
       setStatus({ kind: 'error', text: isDiskDelete
-        ? 'Sorry, the disk delete did not stick. The server bumped into the filesystem goblin.'
-        : 'Sorry, the library delete did not stick. The server sneezed on the request.' })
+        ? 'Could not delete the course files. Check that the course directory is writable.'
+        : 'Could not remove the course from the library. Try again.' })
     }
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur-sm">
+    <header className="sticky top-0 z-40 border-b bg-background">
       <div className="flex h-16 items-center gap-3 px-4 lg:px-6">
-        <Link href="/" aria-label="Back to Library" className="flex shrink-0 items-center gap-2 text-muted-foreground transition-colors hover:text-foreground">
+        <Button asChild variant="ghost" size="sm" className="shrink-0">
+          <Link href="/" aria-label="Back to Library">
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           <span className="hidden sm:inline ml-1">Back to Library</span>
-        </Link>
+          </Link>
+        </Button>
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold sm:border-l sm:pl-4" title={courseTitle}>{courseTitle}</h1>
         <div className="flex shrink-0 items-center gap-2">
           <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => setCoverEditorOpen(true)} aria-label="Change course cover">
@@ -280,7 +289,20 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem asChild>
+                <Link href={`/course/${encodeURIComponent(course.slug)}/files`} className="gap-2">
+                  <FolderOpen className="h-4 w-4" />
+                  Course Files
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href={`/course/${encodeURIComponent(course.slug)}/settings`} className="gap-2">
+                  <Settings className="h-4 w-4" />
+                  Course settings
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setCoverEditorOpen(true)} className="gap-2"><ImagePlus className="h-4 w-4" />Change cover</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setTranscriptionSettingsOpen(true)} className="gap-2"><Languages className="h-4 w-4" />Transcript language</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
                 <Link href="/scan" className="gap-2">
@@ -294,7 +316,7 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={handleToggleFavorite} className="gap-2">
-                <Star className={course.favorited ? 'h-4 w-4 fill-amber-400 text-amber-400' : 'h-4 w-4'} />
+                <Star className={course.favorited ? 'h-4 w-4 fill-current text-warning' : 'h-4 w-4'} />
                 {course.favorited ? 'Unpin favorite' : 'Pin favorite'}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={(event) => { event.preventDefault(); startQuickAction('tag') }} className="gap-2">
@@ -310,7 +332,7 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
                   <label className="mb-1 block text-xs font-medium text-muted-foreground">
                     {quickAction === 'tag' ? 'New tag' : 'New category'}
                   </label>
-                  <input
+                  <Input
                     value={quickActionValue}
                     onChange={(event) => setQuickActionValue(event.target.value)}
                     onKeyDown={(event) => {
@@ -319,7 +341,7 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
                       if (event.key === 'Escape') setQuickAction(null)
                     }}
                     placeholder={quickAction === 'tag' ? 'e.g. linux' : 'e.g. Cloud'}
-                    className="mb-2 h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+                    className="mb-2" aria-label={quickAction === 'tag' ? 'New tag' : 'New category'}
                     autoFocus
                   />
                   {quickActionError && <p className="mb-2 text-xs text-destructive">{quickActionError}</p>}
@@ -329,32 +351,10 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
                   </div>
                 </div>
               )}
-              <DropdownMenuItem onSelect={(event) => { event.preventDefault(); setClearQuizMode(value => !value) }} disabled={quizStatus === 'running'} className="gap-2">
+              <DropdownMenuItem onSelect={() => setClearQuizMode(true)} disabled={quizStatus === 'running'} className="gap-2">
                 {quizStatus === 'running' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                {clearQuizMode ? 'Cancel' : 'Clear Quiz'}
+                Clear Quiz
               </DropdownMenuItem>
-              {clearQuizMode && (
-                <div className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
-                  <label className="mb-1 block text-xs font-medium text-muted-foreground">Module to clear</label>
-                  <select
-                    value={clearQuizModule}
-                    onChange={(event) => setClearQuizModule(event.target.value)}
-                    className="mb-2 h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-primary/40"
-                    autoFocus
-                  >
-                    <option value="">Select module...</option>
-                    {modules.map((module: any) => (
-                      <option key={module.path || module.name} value={module.name}>
-                        {module.name}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex justify-end gap-2">
-                    <Button type="button" variant="ghost" size="sm" onClick={() => { setClearQuizMode(false); setClearQuizModule('') }}>Cancel</Button>
-                    <Button type="button" size="sm" onClick={clearQuiz} disabled={!clearQuizModule}>Clear</Button>
-                  </div>
-                </div>
-              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={handleRegenerateQuiz} disabled={quizStatus === 'running'} className="gap-2">
                 {quizStatus === 'running' ? <Loader2 className="h-4 w-4 animate-spin" /> : <BrainCircuit className="h-4 w-4" />}
@@ -380,14 +380,34 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
         </div>
       </div>
 
+      <Dialog open={clearQuizMode} onOpenChange={open => { setClearQuizMode(open); if (!open) setClearQuizModule('') }}>
+        <DialogContent className="max-w-sm">
+          <DialogTitle>Clear quiz</DialogTitle>
+          <DialogDescription>Choose the module whose quiz you want to remove.</DialogDescription>
+          <div className="my-5">
+            <label htmlFor="clear-quiz-module" className="mb-2 block text-sm font-medium">Module to clear</label>
+            <Select value={clearQuizModule} onValueChange={setClearQuizModule}>
+              <SelectTrigger id="clear-quiz-module"><SelectValue placeholder="Select module..." /></SelectTrigger>
+              <SelectContent>
+                {modules.map(module => <SelectItem key={module.path || module.name} value={module.name}>{module.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex justify-end gap-2">
+            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
+            <Button type="button" variant="destructive" onClick={clearQuiz} disabled={!clearQuizModule}>Clear</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {status && <p role="status" className={`px-4 py-2 text-sm ${status.kind === 'success' ? 'text-primary' : 'text-destructive'}`}>{status.text}</p>}
 
       {(quizStatus === 'success' || quizStatus === 'error') && quizMessage && (
         <div
-          className={`fixed bottom-4 right-4 z-50 animate-slide-in flex items-center gap-3 px-4 py-3 rounded-lg border shadow-lg min-w-[300px] max-w-md ${
+          className={`fixed bottom-4 left-4 right-4 z-50 animate-in fade-in duration-150 flex items-center gap-3 rounded-lg border bg-card px-4 py-3 shadow-md sm:left-auto sm:max-w-md ${
             quizStatus === 'success'
-              ? 'bg-green-500/10 border-green-500/30 text-green-400'
-              : 'bg-red-500/10 border-red-500/30 text-red-400'
+              ? 'border-primary/30 text-primary'
+              : 'border-destructive/30 text-destructive'
           }`}
           role="alert"
         >
@@ -412,7 +432,8 @@ export function CourseActions({ course, modules }: CourseActionsProps) {
         </div>
       )}
 
-      {loading || quizStatus === 'running' ? <Progress value={70} className="h-1 rounded-none gradient-progress" /> : null}
+      {loading || quizStatus === 'running' ? <Progress value={70} className="h-1 rounded-none" /> : null}
+      <CourseTranscriptionSettings courseSlug={course.slug} open={transcriptionSettingsOpen} onOpenChange={setTranscriptionSettingsOpen} onSaved={message => { setStatus({ kind: 'success', text: message }); router.refresh() }} />
       <CoverEditor course={course} open={coverEditorOpen} onOpenChange={setCoverEditorOpen} onSaved={refreshLibrary} />
     </header>
   )

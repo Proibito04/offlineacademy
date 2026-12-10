@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Header } from '@/components/Header'
 import { getAnalyticsData } from '@/lib/analytics'
+import { ActivityHeatmap } from '@/components/ActivityHeatmap'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
@@ -25,22 +26,23 @@ export const metadata: Metadata = {
 }
 
 const lessonTypeIcons: Record<string, React.ReactNode> = {
-  VIDEO: <Film className="h-4 w-4 text-red-400" />,
-  AUDIO: <Music className="h-4 w-4 text-purple-400" />,
-  PDF: <FileText className="h-4 w-4 text-red-500" />,
-  MARKDOWN: <FileText className="h-4 w-4 text-blue-400" />,
-  HTML: <FileText className="h-4 w-4 text-orange-400" />,
-  IMAGE: <ImageIcon className="h-4 w-4 text-green-400" />,
+  VIDEO: <Film className="h-4 w-4 text-muted-foreground" />,
+  AUDIO: <Music className="h-4 w-4 text-muted-foreground" />,
+  PDF: <FileText className="h-4 w-4 text-muted-foreground" />,
+  MARKDOWN: <FileText className="h-4 w-4 text-muted-foreground" />,
+  HTML: <FileText className="h-4 w-4 text-muted-foreground" />,
+  IMAGE: <ImageIcon className="h-4 w-4 text-muted-foreground" />,
+  EXERCISE: <FileText className="h-4 w-4 text-primary" />,
   OTHER: <FileText className="h-4 w-4 text-muted-foreground" />,
 }
 
 const lessonTypeColors: Record<string, string> = {
-  VIDEO: 'bg-red-500/20 text-red-400',
-  AUDIO: 'bg-purple-500/20 text-purple-400',
-  PDF: 'bg-red-500/20 text-red-400',
-  MARKDOWN: 'bg-blue-500/20 text-blue-400',
-  HTML: 'bg-orange-500/20 text-orange-400',
-  IMAGE: 'bg-green-500/20 text-green-400',
+  VIDEO: 'bg-muted text-muted-foreground',
+  AUDIO: 'bg-muted text-muted-foreground',
+  PDF: 'bg-muted text-muted-foreground',
+  MARKDOWN: 'bg-muted text-muted-foreground',
+  HTML: 'bg-muted text-muted-foreground',
+  IMAGE: 'bg-muted text-muted-foreground',
   OTHER: 'bg-muted text-muted-foreground',
 }
 
@@ -67,20 +69,20 @@ export default async function AnalyticsPage() {
 
       <main className="container mx-auto px-4 py-8 max-w-7xl">
         <section className="mb-8">
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight mb-2 text-gradient-primary">
-            Learning Analytics
+          <h1 className="text-2xl font-semibold tracking-tight mb-2">
+            Analytics
           </h1>
           <p className="text-muted-foreground">
-            Your personal learning insights and progress overview.
+            Course progress and time spent learning.
           </p>
         </section>
 
         {/* Overview Cards */}
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-8">
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-muted-foreground flex items-center gap-2">
-                <BookOpen className="h-4 w-4 text-accent" />
+                <BookOpen className="h-4 w-4 text-muted-foreground" />
                 Total Courses
               </CardTitle>
             </CardHeader>
@@ -92,19 +94,16 @@ export default async function AnalyticsPage() {
                 </p>
                 <Progress
                   value={data.totalCourses > 0 ? Math.round((data.completedCourses / data.totalCourses) * 100) : 0}
-                  className="h-1.5 mt-2 gradient-progress"
+                  className="h-1.5 mt-2"
                 />
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-primary/15 flex items-center justify-center">
-                <Award className="h-6 w-6 text-primary" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-muted-foreground flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-green-500" />
+                <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
                 Lessons Completed
               </CardTitle>
             </CardHeader>
@@ -114,18 +113,15 @@ export default async function AnalyticsPage() {
                 <p className="text-xs text-muted-foreground">
                   {data.lessonCompletionRate}% completion rate
                 </p>
-                <Progress value={data.lessonCompletionRate} className="h-1.5 mt-2 gradient-progress" />
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-green-500/15 flex items-center justify-center">
-                <CheckCircle2 className="h-6 w-6 text-green-500" />
+                <Progress value={data.lessonCompletionRate} className="h-1.5 mt-2" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-muted-foreground flex items-center gap-2">
-                <Clock className="h-4 w-4 text-blue-400" />
+                <Clock className="h-4 w-4 text-muted-foreground" />
                 Total Time Watched
               </CardTitle>
             </CardHeader>
@@ -136,16 +132,13 @@ export default async function AnalyticsPage() {
                 </p>
                 <p className="text-xs text-muted-foreground">{data.totalWatchedMinutes} minutes total</p>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-blue-500/15 flex items-center justify-center">
-                <Clock className="h-6 w-6 text-blue-400" />
-              </div>
             </CardContent>
           </Card>
 
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-muted-foreground flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-emerald-400" />
+                <TrendingUp className="h-4 w-4 text-muted-foreground" />
                 This Week
               </CardTitle>
             </CardHeader>
@@ -159,20 +152,19 @@ export default async function AnalyticsPage() {
                 </p>
                 <Progress
                   value={Math.min(100, Math.round((data.weeklyWatchedHours / 10) * 100))}
-                  className="h-1.5 mt-2 gradient-progress-accent"
+                  className="h-1.5 mt-2"
                 />
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-emerald-500/15 flex items-center justify-center">
-                <TrendingUp className="h-6 w-6 text-emerald-400" />
               </div>
             </CardContent>
           </Card>
         </section>
 
+        <ActivityHeatmap activity={data.lessonActivity} asOf={new Date().toISOString()} />
+
         {/* Detailed Breakdown */}
         <section className="grid gap-6 lg:grid-cols-2 mb-8">
           {/* Lessons by Type */}
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Film className="h-5 w-5 text-primary" />
@@ -202,7 +194,7 @@ export default async function AnalyticsPage() {
                         {percentage}%
                       </Badge>
                     </div>
-                    <Progress value={percentage} className="h-2 gradient-progress" />
+                    <Progress value={percentage} className="h-2" />
                   </div>
                 )
               })}
@@ -210,10 +202,10 @@ export default async function AnalyticsPage() {
           </Card>
 
           {/* Course Progress Distribution */}
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <BookOpen className="h-5 w-5 text-accent" />
+                <BookOpen className="h-5 w-5 text-muted-foreground" />
                 Course Progress Distribution
               </CardTitle>
             </CardHeader>
@@ -228,7 +220,7 @@ export default async function AnalyticsPage() {
                 </div>
                 <Progress
                   value={data.totalCourses > 0 ? Math.round((data.completedCourses / data.totalCourses) * 100) : 0}
-                  className="h-2.5 gradient-progress"
+                  className="h-2.5"
                 />
                 <div className="flex items-center justify-between text-sm">
                   <span className="flex items-center gap-2">
@@ -239,7 +231,7 @@ export default async function AnalyticsPage() {
                 </div>
                 <Progress
                   value={data.totalCourses > 0 ? Math.round((data.inProgressCourses / data.totalCourses) * 100) : 0}
-                  className="h-2.5 gradient-progress-accent"
+                  className="h-2.5"
                 />
                 <div className="flex items-center justify-between text-sm">
                   <span className="flex items-center gap-2">
@@ -266,7 +258,7 @@ export default async function AnalyticsPage() {
                   </span>
                   <Badge variant="secondary">{data.lessonCompletionRate}%</Badge>
                 </div>
-                <Progress value={data.lessonCompletionRate} className="h-3 gradient-progress" />
+                <Progress value={data.lessonCompletionRate} className="h-3" />
               </div>
             </CardContent>
           </Card>
@@ -274,10 +266,10 @@ export default async function AnalyticsPage() {
 
         {/* Time Stats */}
         <section className="grid gap-6 lg:grid-cols-3">
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Clock className="h-5 w-5 text-blue-400" />
+                <Clock className="h-5 w-5 text-muted-foreground" />
                 Total Watch Time
               </CardTitle>
             </CardHeader>
@@ -301,10 +293,10 @@ export default async function AnalyticsPage() {
             </CardContent>
           </Card>
 
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-emerald-400" />
+                <TrendingUp className="h-5 w-5 text-muted-foreground" />
                 This Week Activity
               </CardTitle>
             </CardHeader>
@@ -319,12 +311,12 @@ export default async function AnalyticsPage() {
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Lessons completed</span>
-                <span className="font-semibold text-green-500">{data.weeklyCompletedLessons}</span>
+                <span className="font-semibold text-muted-foreground">{data.weeklyCompletedLessons}</span>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Play className="h-5 w-5 text-primary" />
@@ -337,14 +329,14 @@ export default async function AnalyticsPage() {
                   <span className="w-3 h-3 rounded-full bg-green-500" />
                   Completed
                 </span>
-                <span className="font-semibold text-green-500">{data.completedLessons}</span>
+                <span className="font-semibold text-muted-foreground">{data.completedLessons}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-2 text-sm">
                   <span className="w-3 h-3 rounded-full bg-blue-400" />
                   In Progress
                 </span>
-                <span className="font-semibold text-blue-400">{data.inProgressLessons}</span>
+                <span className="font-semibold text-muted-foreground">{data.inProgressLessons}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-2 text-sm">

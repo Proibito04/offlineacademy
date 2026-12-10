@@ -1,5 +1,7 @@
 services:
   offlineacademy:
+    image: offlineacademy:local
+    pull_policy: never
     build:
       context: .
       dockerfile: Dockerfile
@@ -21,6 +23,8 @@ services:
       DATABASE_URL: file:/app/prisma/data/dev.db
       COURSES_ROOT: /app/My_Courses
       NEXT_PUBLIC_APP_URL: http://localhost:6969
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-true}
+      TRANSCRIPTION_BACKFILL_EXISTING: ${TRANSCRIPTION_BACKFILL_EXISTING:-false}
     volumes:
       # Course folders stay on the host and are mounted into the container.
       - type: bind
@@ -35,3 +39,99 @@ services:
         target: /app/prisma/data
         bind:
           create_host_path: false
+
+  audio-enhancement-worker:
+    image: offlineacademy:local
+    pull_policy: never
+    user: "${LOCAL_UID:?Run ./docker-up.sh}:${LOCAL_GID:?Run ./docker-up.sh}"
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    depends_on:
+      offlineacademy:
+        condition: service_started
+    entrypoint: ["bun", "/app/scripts/transcription-worker.ts", "--audio-only"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: file:/app/prisma/data/dev.db
+      COURSES_ROOT: /app/My_Courses
+    volumes:
+      - type: bind
+        source: ./My_Courses
+        target: /app/My_Courses
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./prisma_data
+        target: /app/prisma/data
+        bind:
+          create_host_path: false
+
+  exercise-import-worker:
+    image: offlineacademy:local
+    pull_policy: never
+    user: "${LOCAL_UID:?Run ./docker-up.sh}:${LOCAL_GID:?Run ./docker-up.sh}"
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    depends_on:
+      offlineacademy:
+        condition: service_started
+    entrypoint: ["bun", "--conditions=react-server", "/app/scripts/exercise-import-worker.ts"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: file:/app/prisma/data/dev.db
+      COURSES_ROOT: /app/My_Courses
+      WHISPER_URL: ${WHISPER_URL:-http://whisper_api:8085}
+      WHISPER_MODEL: ${WHISPER_MODEL:-ggml-base.bin}
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-true}
+    volumes:
+      - ./My_Courses:/app/My_Courses:ro
+      - ./prisma_data:/app/prisma/data
+
+  transcription-worker:
+    image: offlineacademy:local
+    pull_policy: never
+    profiles: ["transcription"]
+    user: "${LOCAL_UID:?Run ./docker-up.sh}:${LOCAL_GID:?Run ./docker-up.sh}"
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    depends_on:
+      offlineacademy:
+        condition: service_started
+    entrypoint: ["bun", "/app/scripts/transcription-worker.ts", "--transcription-only"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: file:/app/prisma/data/dev.db
+      COURSES_ROOT: /app/My_Courses
+      WHISPER_URL: ${WHISPER_URL:-http://whisper_api:8085}
+      WHISPER_MODEL: ${WHISPER_MODEL:-ggml-base.bin}
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-true}
+      TRANSCRIPTION_BACKFILL_EXISTING: ${TRANSCRIPTION_BACKFILL_EXISTING:-false}
+    volumes:
+      - type: bind
+        source: ./My_Courses
+        target: /app/My_Courses
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./prisma_data
+        target: /app/prisma/data
+        bind:
+          create_host_path: false
+    networks:
+      - whisper
+
+networks:
+  whisper:
+    external: true
+    name: whisper_default

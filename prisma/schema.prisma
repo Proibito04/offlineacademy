@@ -20,6 +20,7 @@ model Course {
   description String?
   hidden      Boolean  @default(false)
   favorited   Boolean  @default(false)
+  transcriptionLanguage String @default("auto")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -29,6 +30,8 @@ model Course {
   courseTags  CourseTag[]
   tags        Tag[]    @relation("CourseTags")
   cover       CourseCover?
+  exerciseImports ExerciseImport[]
+  files       CourseFile[]
 
   @@index([slug])
   @@index([path])
@@ -89,10 +92,135 @@ model Lesson {
   quizAttempts  QuizAttempt[]
   cover         LessonCover?
   notification  LessonNotification?
+  transcript    LessonTranscript?
+  transcriptionJob TranscriptionJob?
+  audioEnhancementJob AudioEnhancementJob?
+  note          LessonNote?
+  attachments   LessonAttachment[]
+  courseFileLinks LessonCourseFile[]
+  exerciseImportId String?
+  exerciseImport ExerciseImport? @relation(fields: [exerciseImportId], references: [id], onDelete: SetNull)
+  exerciseVersions ExerciseVersion[]
+  parentLessonId String?
+  parentLesson   Lesson? @relation("LessonActivities", fields: [parentLessonId], references: [id], onDelete: SetNull)
+  activities     Lesson[] @relation("LessonActivities")
+  pendingExerciseImports ExerciseImport[] @relation("ExerciseImportParentLesson")
 
   @@unique([moduleId, slug])
   @@index([moduleId, order])
   @@index([filePath])
+  @@index([exerciseImportId])
+  @@index([parentLessonId])
+}
+
+model ExerciseImport {
+  id              String   @id @default(cuid())
+  courseId        String
+  course          Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  moduleId        String
+  beforeLessonId  String?
+  parentLessonId  String?
+  parentLesson    Lesson? @relation("ExerciseImportParentLesson", fields: [parentLessonId], references: [id], onDelete: SetNull)
+  title           String
+  sourceName      String
+  sourceData      Bytes
+  feedbackLanguage String
+  model           String?
+  questionCount   Int?
+  pageCount       Int
+  nextPage        Int      @default(1)
+  batchesJson     String   @default("[]")
+  status          String   @default("queued")
+  lastError       String?
+  leaseToken      String?
+  leaseExpiresAt  DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  lessons         Lesson[]
+
+  @@index([courseId, createdAt])
+  @@index([status, leaseExpiresAt])
+  @@index([parentLessonId])
+}
+
+model ExerciseVersion {
+  id              String   @id @default(cuid())
+  lessonId        String
+  lesson          Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  number          Int
+  definitionJson  String
+  createdAt       DateTime @default(now())
+  attempts        ExerciseAttempt[]
+
+  @@unique([lessonId, number])
+}
+
+model ExerciseAttempt {
+  id             String   @id @default(cuid())
+  versionId      String
+  version        ExerciseVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  // Only a draft has a key. SQLite permits unlimited NULLs for submitted attempts.
+  draftKey       String?  @unique
+  status         String   @default("draft")
+  revision       Int      @default(0)
+  answersJson    String   @default("{}")
+  resultsJson    String   @default("{}")
+  correct        Int      @default(0)
+  graded         Int      @default(0)
+  total          Int
+  lastError      String?
+  gradeToken     String?
+  gradeExpiresAt DateTime?
+  createdAt      DateTime @default(now())
+  submittedAt    DateTime?
+
+  @@index([versionId, createdAt])
+}
+
+// Personal lesson materials are kept in app data, independently of imported resources.
+model LessonNote {
+  lessonId  String   @id
+  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  content   String
+  updatedAt DateTime @updatedAt
+}
+
+model LessonAttachment {
+  id        String   @id @default(cuid())
+  lessonId  String
+  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  title     String
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([lessonId, createdAt])
+}
+
+model CourseFile {
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title     String
+  mimeType  String
+  size      Int
+  sha256    String
+  data      Bytes
+  createdAt DateTime @default(now())
+  links     LessonCourseFile[]
+
+  @@unique([courseId, title, sha256])
+  @@index([courseId, createdAt])
+}
+
+model LessonCourseFile {
+  lessonId String
+  fileId   String
+  lesson   Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  file     CourseFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@id([lessonId, fileId])
+  @@index([fileId])
 }
 
 model LessonNotification {
@@ -104,6 +232,74 @@ model LessonNotification {
 
   @@index([createdAt, id])
   @@index([readAt])
+}
+
+// Generated content lives with app data, never in read-only course directories.
+model LessonTranscript {
+  lessonId           String @id
+  lesson             Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  text               String
+  segmentsJson       String
+  language           String
+  requestedLanguage  String
+  model              String
+  duration           Float
+  outcome            String @default("ready")
+  sourceFingerprint  String
+  mediaSha256        String?
+  mediaBytes         Float?
+  generatedAt        DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([mediaSha256])
+}
+
+// A renewable claim fences late workers and makes interrupted work recoverable.
+model TranscriptionJob {
+  lessonId           String @id
+  lesson             Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  sourceFingerprint  String
+  requestedLanguage  String
+  model              String
+  status             String @default("queued")
+  attempts           Int @default(0)
+  availableAt        DateTime @default(now())
+  leaseToken         String?
+  leaseExpiresAt     DateTime?
+  lastError          String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([status, availableAt])
+  @@index([status, leaseExpiresAt])
+}
+
+// One durable job/result per lesson. The renewable token fences late workers;
+// source and preset versions prevent playback of obsolete generated files.
+model AudioEnhancementJob {
+  lessonId          String   @id
+  lesson            Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  sourceFingerprint String
+  presetVersion     String
+  status            String   @default("queued")
+  attempts          Int      @default(0)
+  leaseToken        String?
+  leaseExpiresAt    DateTime?
+  lastError         String?
+  outputFile        String?
+  outputBytes       Float?
+  originalAudioFile  String?
+  originalAudioBytes Float?
+  originalAudioCodec String?
+  audioOffset       Float?
+  duration          Float?
+  sourceDuration    Float?
+  generatedAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([status, leaseExpiresAt])
 }
 
 model LessonResource {

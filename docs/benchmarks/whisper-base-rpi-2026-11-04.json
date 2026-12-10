@@ -1,0 +1,43 @@
+{
+  "measuredAt": "2026-11-04",
+  "provider": "whisper.cpp",
+  "model": "ggml-base.bin",
+  "hardware": "four-core ARM Cortex-A76 CPU",
+  "method": "Three sequential five-minute excerpts, starting 600 seconds into each source; explicit English or French spoken language, translation disabled.",
+  "buildCommit": null,
+  "modelSha256": null,
+  "samples": [
+    {
+      "language": "en",
+      "course": "ISS",
+      "audioSeconds": 300,
+      "extractionSeconds": 0.962,
+      "inferenceSeconds": 46.018,
+      "totalSeconds": 46.98,
+      "httpStatus": 200,
+      "timestampOvershoots": 1
+    },
+    {
+      "language": "en",
+      "course": "Network",
+      "audioSeconds": 300,
+      "extractionSeconds": 0.541,
+      "inferenceSeconds": 37.012,
+      "totalSeconds": 37.554
+    },
+    {
+      "language": "fr",
+      "course": "Road_to_A2",
+      "audioSeconds": 300,
+      "extractionSeconds": 0.974,
+      "inferenceSeconds": 50.013,
+      "totalSeconds": 50.987,
+      "httpStatus": 200,
+      "timestampOvershoots": 0
+    }
+  ],
+  "excludedExperiments": [
+    "Near-silent Computer networks excerpt",
+    "Network decoded with Italian despite English source speech"
+  ]
+}

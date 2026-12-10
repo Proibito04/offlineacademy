@@ -8,7 +8,8 @@ import { Loader2, CheckCircle, AlertCircle, RefreshCw, Database, FolderOpen, Pla
 import { Header } from '@/components/Header'
 
 export default function ScanPage() {
-  const [scanning, setScanning] = useState(false)
+  const [scanMode, setScanMode] = useState<'quick' | 'full' | null>(null)
+  const scanning = scanMode !== null
   const [coursesRoot, setCoursesRoot] = useState('')
   const [directoryError, setDirectoryError] = useState('')
   const [result, setResult] = useState<{
@@ -19,6 +20,8 @@ export default function ScanPage() {
     modulesUpdated: number
     lessonsCreated: number
     lessonsUpdated: number
+    videosScanned?: number
+    videosUpdated?: number
     errors: string[]
     duration: number
   } | null>(null)
@@ -40,17 +43,23 @@ export default function ScanPage() {
       .catch(error => setDirectoryError(error instanceof Error ? error.message : 'Could not load the course directory.'))
   }, [])
 
-  const handleScan = async () => {
+  const handleScan = async (fullScan = false) => {
     if (scanning || !coursesRoot) return
-    setScanning(true)
+    const mode = fullScan ? 'Full' : 'Quick'
+    setScanMode(fullScan ? 'full' : 'quick')
     setResult(null)
     setLogs([])
-    addLog(`Starting scan of ${coursesRoot}...`)
+    addLog(`Starting ${mode.toLowerCase()} scan of ${coursesRoot}...`)
 
     try {
-      const response = await fetch('/api/scan', { method: 'POST', cache: 'no-store' })
+      const response = await fetch('/api/scan', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fullScan }),
+      })
       const data = await response.json().catch(() => null)
-      
+
       if (!response.ok || data?.success === false) {
         throw new Error(data?.error || `Scan failed (HTTP ${response.status}). Check that the server is running, then try again.`)
       }
@@ -60,33 +69,38 @@ export default function ScanPage() {
 
       setResult(data)
       window.dispatchEvent(new Event('courses-scanned'))
-      addLog(`Scan completed in ${data.duration}ms`)
+      addLog(`${mode} scan completed in ${data.duration}ms`)
       addLog(
         `Courses: ${data.coursesCreated} created, ${data.coursesUpdated} updated, ${data.coursesDeleted} deleted`
       )
       addLog(`Modules: ${data.modulesCreated} created, ${data.modulesUpdated} updated`)
       addLog(`Lessons: ${data.lessonsCreated} created, ${data.lessonsUpdated} updated`)
-      
+      if (typeof data.videosScanned === 'number' && typeof data.videosUpdated === 'number') {
+        addLog(`Video durations: ${data.videosScanned} checked, ${data.videosUpdated} updated`)
+      }
+
       if (data.errors.length > 0) {
         data.errors.forEach((err: string) => addLog(`ERROR: ${err}`))
       }
     } catch (error) {
       addLog(`ERROR: ${error instanceof Error ? error.message : 'Unknown error'}`)
     } finally {
-      setScanning(false)
+      setScanMode(null)
     }
   }
 
   return (
     <div className="min-h-screen bg-background">
-      <Header showScanButtons={true} onQuickScan={handleScan} scanDisabled={scanning || !coursesRoot} />
+      <Header
+        showScanButtons={true}
+        onQuickScan={() => handleScan()}
+        onFullScan={() => handleScan(true)}
+        scanDisabled={scanning || !coursesRoot}
+      />
       <main className="container mx-auto px-4 py-8 max-w-3xl">
-        <div className="text-center mb-8">
-          <div className="mx-auto mb-4 p-3 bg-primary/10 rounded-full w-fit">
-            <Database className="h-8 w-8 text-primary" />
-          </div>
-          <h1 className="text-3xl font-bold mb-2">Scan Courses</h1>
-          <p className="text-muted-foreground max-w-2xl mx-auto">
+        <div className="mb-8">
+          <h1 className="text-2xl font-semibold tracking-tight mb-2">Scan Courses</h1>
+          <p className="text-muted-foreground max-w-2xl">
             Scans your <code className="bg-muted px-1.5 py-0.5 rounded">{coursesRoot || 'configured course directory'}</code> for new content.
             Courses are detected from the folder tree below.
           </p>
@@ -106,27 +120,31 @@ export default function ScanPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Button 
-              onClick={handleScan} 
-              disabled={scanning || !coursesRoot}
-              className="w-full gap-2"
-              size="lg"
-            >
-              {scanning ? (
-                <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  Scanning...
-                </>
-              ) : (
-                <>
-                  <RefreshCw className="h-5 w-5" />
-                  Start Scan
-                </>
-              )}
-            </Button>
-            <p className="text-xs text-muted-foreground mt-2 text-center">
-              Quick scan skips video metadata for speed.
-            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Button
+                onClick={() => handleScan()}
+                disabled={scanning || !coursesRoot}
+                variant="outline"
+                className="w-full gap-2"
+                size="lg"
+              >
+                {scanMode === 'quick' ? <Loader2 className="h-5 w-5 animate-spin" /> : <RefreshCw className="h-5 w-5" />}
+                {scanMode === 'quick' ? 'Quick scanning...' : 'Quick Scan'}
+              </Button>
+              <Button
+                onClick={() => handleScan(true)}
+                disabled={scanning || !coursesRoot}
+                className="w-full gap-2"
+                size="lg"
+              >
+                {scanMode === 'full' ? <Loader2 className="h-5 w-5 animate-spin" /> : <Database className="h-5 w-5" />}
+                {scanMode === 'full' ? 'Full scanning...' : 'Full Scan'}
+              </Button>
+            </div>
+            <div className="text-xs text-muted-foreground mt-3 space-y-1">
+              <p>Quick Scan finds course content and fills in missing video durations.</p>
+              <p>Full Scan also rechecks the duration of every video, including uploads. This can take longer.</p>
+            </div>
           </CardContent>
         </Card>
 
@@ -157,6 +175,11 @@ export default function ScanPage() {
                   <p className="text-sm text-muted-foreground">Lessons</p>
                 </div>
               </div>
+              {typeof result.videosScanned === 'number' && typeof result.videosUpdated === 'number' && (
+                <p className="text-sm text-muted-foreground">
+                  Video durations: {result.videosScanned} checked, {result.videosUpdated} updated
+                </p>
+              )}
               <div className="text-sm text-muted-foreground">
                 Completed in {result.duration}ms
               </div>

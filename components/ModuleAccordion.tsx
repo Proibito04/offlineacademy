@@ -11,22 +11,34 @@ import {
 } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import {
-  Play,
-  CheckCircle,
   CheckCircle2,
   Circle,
-  Clock,
   FileText,
   Film,
   Image as ImageIcon,
   Loader2,
   Music,
   HelpCircle,
-  ImagePlus,
 } from 'lucide-react'
 import { cn, formatDuration, formatTime } from '@/lib/utils'
 import { LessonCover } from '@/components/LessonCover'
-import { CoverEditor, type CoverLesson } from '@/components/CoverEditor'
+import { groupCourseLessons } from '@/lib/course-lesson-groups'
+
+interface SidebarLesson {
+  id: string
+  title: string
+  type: string
+  duration: number | null
+  moduleId: string
+  parentLessonId: string | null
+  filePath?: string | null
+  thumbnail?: string | null
+  progress?: {
+    completed: boolean
+    position: number
+    lastWatched: Date | string | null
+  } | null
+}
 
 interface ModuleAccordionProps {
   courseId: string
@@ -35,38 +47,23 @@ interface ModuleAccordionProps {
     name: string
     slug: string
     order: number
-    lessons: Array<{
-      id: string
-      title: string
-      slug: string
-      order: number
-      type: string
-      duration: number | null
-      moduleId: string
-      filePath?: string | null
-      thumbnail?: string | null
-      progress?: {
-        completed: boolean
-        position: number
-        lastWatched: Date | string | null
-      } | null
-    }>
+    lessons: SidebarLesson[]
   }>
   currentLessonId?: string
   courseSlug: string
   courseName?: string
   courseThumbnail?: string | null
-  defaultOpenModuleId?: string | null
 }
 
 const lessonTypeIcons: Record<string, React.ReactNode> = {
-  VIDEO: <Film className="h-4 w-4 text-red-400" />,
-  AUDIO: <Music className="h-4 w-4 text-purple-400" />,
-  PDF: <FileText className="h-4 w-4 text-red-500" />,
-  MARKDOWN: <FileText className="h-4 w-4 text-blue-400" />,
-  HTML: <FileText className="h-4 w-4 text-orange-400" />,
-  IMAGE: <ImageIcon className="h-4 w-4 text-green-400" />,
-  QUIZ: <HelpCircle className="h-4 w-4 text-amber-400" />,
+  VIDEO: <Film className="h-4 w-4 text-destructive" />,
+  AUDIO: <Music className="h-4 w-4 text-muted-foreground" />,
+  PDF: <FileText className="h-4 w-4 text-muted-foreground" />,
+  MARKDOWN: <FileText className="h-4 w-4 text-muted-foreground" />,
+  HTML: <FileText className="h-4 w-4 text-muted-foreground" />,
+  IMAGE: <ImageIcon className="h-4 w-4 text-primary" />,
+  EXERCISE: <FileText className="h-4 w-4 text-primary" />,
+  QUIZ: <HelpCircle className="h-4 w-4 text-warning" />,
   OTHER: <FileText className="h-4 w-4 text-muted-foreground" />,
 }
 
@@ -88,35 +85,24 @@ async function saveProgress(payload: {
   }
 }
 
-export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId, courseName, courseThumbnail, defaultOpenModuleId }: ModuleAccordionProps) {
+export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId, courseName, courseThumbnail }: ModuleAccordionProps) {
   const router = useRouter()
-  const [editingLesson, setEditingLesson] = React.useState<CoverLesson | null>(null)
   const [savingLessonIds, setSavingLessonIds] = React.useState<Record<string, boolean>>({})
   const [savingModuleIds, setSavingModuleIds] = React.useState<Record<string, boolean>>({})
 
-  const currentModuleId = React.useMemo(() => {
-    if (defaultOpenModuleId) return defaultOpenModuleId
-    if (!currentLessonId) return undefined
-    for (const module of modules) {
-      if (module.lessons.some(lesson => lesson.id === currentLessonId)) {
-        return module.id
-      }
-    }
-    return undefined
-  }, [currentLessonId, modules, defaultOpenModuleId])
+  const groupedModules = React.useMemo(() => groupCourseLessons(modules)
+    .filter(module => module.lessonGroups.length > 0 || module.lessons.length === 0)
+    .map(module => ({
+      ...module,
+      lessons: module.lessonGroups.flatMap(({ lesson, activities }) => [lesson, ...activities]),
+    })), [modules])
+  const currentModuleId = groupedModules.find(module => module.lessons.some(lesson => lesson.id === currentLessonId))?.id
   const openModuleId = React.useMemo(() => {
     if (!currentModuleId) return undefined
     return [currentModuleId]
   }, [currentModuleId])
 
-  const toggleLessonDone = React.useCallback(async (
-    lesson: {
-      id: string
-      moduleId: string
-      duration: number | null
-      progress?: { completed: boolean; position: number } | null
-    }
-  ) => {
+  const toggleLessonDone = React.useCallback(async (lesson: SidebarLesson) => {
     const wasCompleted = Boolean(lesson.progress?.completed)
     const nextCompleted = !wasCompleted
     const position = nextCompleted
@@ -144,24 +130,12 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
     }
   }, [courseId, router])
 
-  const toggleModuleDone = React.useCallback(async (
-    module: {
-      id: string
-      lessons: Array<{
-        id: string
-        moduleId: string
-        duration: number | null
-        progress?: { completed: boolean; position: number } | null
-      }>
-    }
-  ) => {
-    const completedCount = module.lessons.filter((lesson) => lesson.progress?.completed).length
-    const allCompleted = completedCount === module.lessons.length && module.lessons.length > 0
-    const nextCompleted = !allCompleted
+  const toggleModuleDone = React.useCallback(async (moduleId: string, editable: SidebarLesson[]) => {
+    const nextCompleted = !editable.every(lesson => lesson.progress?.completed)
 
-    setSavingModuleIds((prev) => ({ ...prev, [module.id]: true }))
+    setSavingModuleIds((prev) => ({ ...prev, [moduleId]: true }))
     try {
-      for (const lesson of module.lessons) {
+      for (const lesson of editable) {
         const position = nextCompleted
           ? Math.max(lesson.progress?.position || 0, lesson.duration || 0)
           : (lesson.progress?.position || 0)
@@ -180,7 +154,7 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
     } finally {
       setSavingModuleIds((prev) => {
         const next = { ...prev }
-        delete next[module.id]
+        delete next[moduleId]
         return next
       })
     }
@@ -192,12 +166,80 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
     setOpenModules(openModuleId)
   }, [openModuleId])
 
+  function renderLesson(lesson: SidebarLesson, nested = false) {
+    const isCurrent = currentLessonId === lesson.id
+    const isCompleted = Boolean(lesson.progress?.completed)
+    const progress = lesson.progress
+    const hasProgress = progress && progress.position > 0 && !isCompleted
+    const progressPercent = lesson.duration && progress ? Math.round((progress.position / lesson.duration) * 100) : 0
+    const isSavingLesson = Boolean(savingLessonIds[lesson.id])
+    const watchHref = `/watch/${lesson.id}?course=${encodeURIComponent(courseSlug)}`
+
+    return (
+      <div className={cn(
+        'flex items-start gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-accent',
+        isCurrent && 'border border-primary/30 bg-primary/10',
+        isCompleted && 'opacity-60'
+      )}>
+        <Link href={watchHref} aria-current={isCurrent ? 'page' : undefined} className="flex min-w-0 flex-1 items-start gap-3">
+          {!nested && (
+            <div className="relative mt-0.5 h-10 w-16 shrink-0 overflow-hidden rounded-md bg-muted">
+              <LessonCover lesson={lesson} course={{ name: courseName || courseSlug, thumbnail: courseThumbnail }} />
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <p className={cn(
+              'truncate font-medium',
+              nested && 'text-sm',
+              isCompleted && 'line-through text-muted-foreground',
+              isCurrent && 'text-primary'
+            )}>{lesson.title}</p>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              {lessonTypeIcons[lesson.type] || lessonTypeIcons.OTHER}
+              <span className="capitalize">{lesson.type.toLowerCase()}</span>
+              {lesson.duration ? (
+                <>
+                  <span>•</span>
+                  <span>{formatDuration(lesson.duration)}</span>
+                </>
+              ) : null}
+              {hasProgress && lesson.duration && (
+                <>
+                  <span>•</span>
+                  <span>{formatTime(progress.position)} / {formatDuration(lesson.duration)}</span>
+                </>
+              )}
+            </div>
+            {hasProgress && lesson.duration && (
+              <div className="mt-1 h-1 w-32 rounded-full bg-muted">
+                <div className="h-full rounded-full bg-primary transition-all" style={{ width: progressPercent + '%' }} />
+              </div>
+            )}
+          </div>
+        </Link>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={cn('mt-0.5 h-8 w-8 shrink-0 rounded-full',
+            isCompleted ? 'text-primary hover:bg-primary/10 hover:text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
+          onClick={() => toggleLessonDone(lesson)}
+          disabled={isSavingLesson || lesson.type === 'EXERCISE'}
+          aria-label={lesson.type === 'EXERCISE' ? (isCompleted ? 'Exercise completed' : 'Exercise incomplete') : isCompleted ? 'Mark lesson incomplete' : 'Mark lesson complete'}
+          title={lesson.type === 'EXERCISE' ? 'Complete an attempt to finish this lesson' : isCompleted ? 'Mark lesson incomplete' : 'Mark lesson complete'}
+        >
+          {isSavingLesson ? <Loader2 className="h-4 w-4 animate-spin" /> : isCompleted ? <CheckCircle2 className="h-4 w-4" /> : <Circle className="h-4 w-4" />}
+        </Button>
+      </div>
+    )
+  }
+
   return (
-    <>
     <Accordion type="multiple" className="w-full" value={openModules} onValueChange={setOpenModules}>
-      {modules.map((module) => {
+      {groupedModules.map((module) => {
         const completedCount = module.lessons.filter((lesson) => lesson.progress?.completed).length
-        const allCompleted = completedCount === module.lessons.length && module.lessons.length > 0
+        const editable = module.lessons.filter(lesson => lesson.type !== 'EXERCISE')
+        const allCompleted = editable.length > 0 && editable.every(lesson => lesson.progress?.completed)
         const isSavingModule = Boolean(savingModuleIds[module.id])
         const isCurrentModule = currentModuleId === module.id
 
@@ -214,7 +256,7 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
                     Now Playing
                   </span>
                 ) : (
-                  <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-xs text-muted-foreground">
+                  <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                     {completedCount}/{module.lessons.length}
                   </span>
                 )}
@@ -230,8 +272,9 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
                     type="button"
                     variant={allCompleted ? 'outline' : 'secondary'}
                     size="sm"
-                    onClick={() => toggleModuleDone(module)}
-                    disabled={isSavingModule}
+                    onClick={() => toggleModuleDone(module.id, editable)}
+                    disabled={isSavingModule || !editable.length}
+                    title={editable.length < module.lessons.length ? 'Exercise completion is recorded when an attempt is graded.' : undefined}
                     className="h-8 gap-1.5 px-2 text-xs"
                     aria-label={allCompleted ? 'Mark module incomplete' : 'Mark module done'}
                   >
@@ -246,112 +289,23 @@ export function ModuleAccordion({ modules, currentLessonId, courseSlug, courseId
                   </Button>
                 </div>
 
-                {module.lessons.map((lesson) => {
-                  const isCurrent = currentLessonId === lesson.id
-                  const isCompleted = Boolean(lesson.progress?.completed)
-                  const progress = lesson.progress
-                  const hasProgress = progress && progress.position > 0 && !isCompleted
-                  const progressPercent = lesson.duration && progress
-                    ? Math.round((progress.position / lesson.duration) * 100)
-                    : 0
-                  const isSavingLesson = Boolean(savingLessonIds[lesson.id])
-                  const watchHref = '/watch/' + lesson.id + '?course=' + courseSlug
-
-                  return (
-                    <div
-                      key={lesson.id}
-                      className={cn(
-                        'flex items-start gap-2 rounded-lg px-2 py-2 transition-colors',
-                        'hover:bg-accent',
-                        isCurrent && 'bg-primary/10 border border-primary/30',
-                        isCompleted && 'opacity-60'
+                <ul className="space-y-2" aria-label="Lessons">
+                  {module.lessonGroups.map(({ lesson, activities }) => (
+                    <li key={lesson.id}>
+                      {renderLesson(lesson)}
+                      {activities.length > 0 && (
+                        <ul className="ml-6 mt-1 space-y-1 border-l border-border pl-2" aria-label={`Activities for ${lesson.title}`}>
+                          {activities.map(activity => <li key={activity.id}>{renderLesson(activity, true)}</li>)}
+                        </ul>
                       )}
-                    >
-                      <Link
-                        href={watchHref}
-                        className="flex flex-1 min-w-0 items-start gap-3"
-                      >
-                        <div className="relative mt-0.5 h-10 w-16 shrink-0 overflow-hidden rounded-md bg-muted">
-                          <LessonCover lesson={lesson} course={{ name: courseName || courseSlug, thumbnail: courseThumbnail }} />
-                        </div>
-
-                        <div className="flex-1 min-w-0">
-                          <p className={cn(
-                            'font-medium truncate',
-                            isCompleted && 'line-through text-muted-foreground',
-                            isCurrent && 'text-primary'
-                          )}>
-                            {lesson.title}
-                          </p>
-
-                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            {lessonTypeIcons[lesson.type] || lessonTypeIcons.OTHER}
-                            <span className="capitalize">{lesson.type.toLowerCase()}</span>
-                            {lesson.duration && (
-                              <>
-                                <span>•</span>
-                                <span>{formatDuration(lesson.duration)}</span>
-                              </>
-                            )}
-                            {hasProgress && lesson.duration && (
-                              <>
-                                <span>•</span>
-                                <span>{formatTime(progress!.position)} / {formatDuration(lesson.duration)}</span>
-                              </>
-                            )}
-                          </div>
-
-                          {hasProgress && lesson.duration && (
-                            <div className="h-1 bg-muted rounded-full mt-1 w-32">
-                              <div
-                                className="h-full bg-primary rounded-full transition-all"
-                                style={{ width: progressPercent + '%' }}
-                              />
-                            </div>
-                          )}
-                        </div>
-                      </Link>
-
-                      <Button type="button" variant="ghost" size="icon" className="mt-0.5 h-8 w-8 shrink-0 text-muted-foreground" onClick={() => setEditingLesson(lesson)} aria-label={`Change cover for ${lesson.title}`} title="Change lesson cover"><ImagePlus className="h-4 w-4" /></Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className={cn(
-                          'mt-0.5 h-8 w-8 shrink-0 rounded-full',
-                          isCompleted ? 'text-green-400 hover:text-green-300 hover:bg-green-500/10' : 'text-muted-foreground hover:text-foreground hover:bg-accent'
-                        )}
-                        onClick={() => toggleLessonDone({
-                          id: lesson.id,
-                          moduleId: lesson.moduleId,
-                          duration: lesson.duration,
-                          progress: lesson.progress ? {
-                            completed: lesson.progress.completed,
-                            position: lesson.progress.position,
-                          } : null,
-                        })}
-                        disabled={isSavingLesson}
-                        aria-label={isCompleted ? 'Mark lesson incomplete' : 'Mark lesson complete'}
-                        title={isCompleted ? 'Mark lesson incomplete' : 'Mark lesson complete'}
-                      >
-                        {isSavingLesson ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : isCompleted ? (
-                          <CheckCircle2 className="h-4 w-4" />
-                        ) : (
-                          <Circle className="h-4 w-4" />
-                        )}
-                      </Button>
-                    </div>
-                  )
-                })}
+                    </li>
+                  ))}
+                </ul>
               </div>
             </AccordionContent>
           </AccordionItem>
         )
       })}
     </Accordion>
-    {editingLesson && <CoverEditor course={{ name: courseName || courseSlug, slug: courseSlug, thumbnail: courseThumbnail }} lesson={editingLesson} open onOpenChange={open => { if (!open) setEditingLesson(null) }} onSaved={() => router.refresh()} />}
-    </>
   )
 }

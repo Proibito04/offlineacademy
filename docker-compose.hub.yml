@@ -15,9 +15,83 @@ services:
       DATABASE_URL: file:/app/prisma/data/dev.db
       COURSES_ROOT: /app/My_Courses
       NEXT_PUBLIC_APP_URL: http://localhost:6969
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-true}
+      TRANSCRIPTION_BACKFILL_EXISTING: ${TRANSCRIPTION_BACKFILL_EXISTING:-false}
     volumes:
       # Course folders stay on the host and are mounted into the container.
       - ./My_Courses:/app/My_Courses
 
       # Directory-based database persistence. The container creates dev.db inside this folder.
       - ./prisma_data:/app/prisma/data
+
+  audio-enhancement-worker:
+    image: nicetry247/offlineacademy:latest
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    depends_on:
+      offlineacademy:
+        condition: service_started
+    entrypoint: ["bun", "/app/scripts/transcription-worker.ts", "--audio-only"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: file:/app/prisma/data/dev.db
+      COURSES_ROOT: /app/My_Courses
+    volumes:
+      - ./My_Courses:/app/My_Courses:ro
+      - ./prisma_data:/app/prisma/data
+
+  exercise-import-worker:
+    image: nicetry247/offlineacademy:latest
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    depends_on:
+      offlineacademy:
+        condition: service_started
+    entrypoint: ["bun", "--conditions=react-server", "/app/scripts/exercise-import-worker.ts"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: file:/app/prisma/data/dev.db
+      COURSES_ROOT: /app/My_Courses
+      WHISPER_URL: ${WHISPER_URL:-http://whisper_api:8085}
+      WHISPER_MODEL: ${WHISPER_MODEL:-ggml-base.bin}
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-true}
+    volumes:
+      - ./My_Courses:/app/My_Courses:ro
+      - ./prisma_data:/app/prisma/data
+
+  transcription-worker:
+    image: nicetry247/offlineacademy:latest
+    profiles: ["transcription"]
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    depends_on:
+      offlineacademy:
+        condition: service_started
+    entrypoint: ["bun", "/app/scripts/transcription-worker.ts", "--transcription-only"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: file:/app/prisma/data/dev.db
+      COURSES_ROOT: /app/My_Courses
+      WHISPER_URL: ${WHISPER_URL:-http://whisper_api:8085}
+      WHISPER_MODEL: ${WHISPER_MODEL:-ggml-base.bin}
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-true}
+      TRANSCRIPTION_BACKFILL_EXISTING: ${TRANSCRIPTION_BACKFILL_EXISTING:-false}
+    volumes:
+      - ./My_Courses:/app/My_Courses:ro
+      - ./prisma_data:/app/prisma/data
+    networks:
+      - whisper
+
+networks:
+  whisper:
+    external: true
+    name: whisper_default

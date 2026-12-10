@@ -120,7 +120,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
         const modulePaths = course.modules.map((module) => join(course.path, module.directory ?? module.name, QUIZ_CACHE_FILE))
 
         try {
-          await prisma.lesson.deleteMany({ where: { moduleId: { in: moduleIds }, slug: 'quiz' } })
+          await prisma.lesson.deleteMany({ where: { moduleId: { in: moduleIds }, type: 'QUIZ', slug: 'quiz' } })
         } catch {
           // ignore if no quiz lessons exist
         }
@@ -148,7 +148,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       const cachePath = join(modulePath, QUIZ_CACHE_FILE)
 
       try {
-        await prisma.lesson.deleteMany({ where: { moduleId: targetModule.id, slug: 'quiz' } })
+        await prisma.lesson.deleteMany({ where: { moduleId: targetModule.id, type: 'QUIZ', slug: 'quiz' } })
       } catch {
         // ignore if no quiz lesson exists
       }

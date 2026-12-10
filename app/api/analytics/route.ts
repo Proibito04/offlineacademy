@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(request: NextRequest) {
   try {
     const userId = 'local-user'
@@ -23,7 +25,7 @@ export async function GET(request: NextRequest) {
         userId,
         lessonId: { not: null },
         completed: false,
-        position: { gt: 0 },
+        OR: [{ position: { gt: 0 } }, { lesson: { type: 'EXERCISE' } }],
       },
       include: {
         lesson: true,

@@ -144,7 +144,7 @@ export function LessonBookmarks({
   }
 
   return (
-    <Card className="border-white/10 bg-card/70 backdrop-blur-sm">
+    <Card className="border-border">
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
           <Bookmark className="h-4 w-4 text-primary" />
@@ -156,13 +156,13 @@ export function LessonBookmarks({
       </CardHeader>
       <CardContent className="space-y-4">
         {!isVideo && (
-          <div className="rounded-lg border border-dashed border-white/10 bg-white/5 px-3 py-2 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
             Time-based bookmarks are available on video lessons.
           </div>
         )}
 
         {isVideo && (
-          <div className="space-y-3 rounded-lg border border-white/10 bg-white/5 p-3">
+          <div className="space-y-3 rounded-lg border border-border bg-muted p-3">
             <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <Clock className="h-4 w-4" />
@@ -177,7 +177,7 @@ export function LessonBookmarks({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Add a note about why this timestamp matters..."
-              className="min-h-[92px] resize-none bg-background/80"
+              className="min-h-[92px] resize-none bg-background"
               maxLength={1000}
             />
             <p className="text-xs text-muted-foreground">
@@ -199,27 +199,27 @@ export function LessonBookmarks({
           </div>
 
           {loading ? (
-            <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-4 text-sm text-muted-foreground">
+            <div className="rounded-lg border border-border bg-muted px-3 py-4 text-sm text-muted-foreground">
               Loading bookmarks...
             </div>
           ) : sortedBookmarks.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-white/10 bg-white/5 px-3 py-4 text-sm text-muted-foreground">
-              No bookmarks yet. Save your first “aha!” moment.
+            <div className="rounded-lg border border-dashed border-border bg-muted px-3 py-4 text-sm text-muted-foreground">
+              No bookmarks yet.
             </div>
           ) : (
             <div className="space-y-2">
               {sortedBookmarks.map(bookmark => (
-                <div key={bookmark.id} className="rounded-lg border border-white/10 bg-background/60 p-3">
+                <div key={bookmark.id} className="rounded-lg border border-border bg-background p-3">
                   <div className="flex items-start gap-3">
-                    <button
+                    <Button variant="secondary" size="sm"
                       type="button"
                       onClick={() => onJumpToTime(bookmark.position)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
+                      className="h-8 text-xs"
                       aria-label={`Jump to ${formatTime(bookmark.position)}`}
                     >
                       <Bookmark className="h-3.5 w-3.5" />
                       {formatTime(bookmark.position)}
-                    </button>
+                    </Button>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm text-foreground">
                         {bookmark.note || 'No note added'}

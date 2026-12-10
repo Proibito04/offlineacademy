@@ -44,18 +44,22 @@ export async function GET(request: NextRequest) {
       where.courseTags = { some: { tagId: tagFilter } }
     }
 
+    // Use lesson records so filters also work without a course summary (e.g. quizzes).
+    const hasStartedLessons = {
+      modules: { some: { lessons: { some: { progress: { some: { userId: 'local-user' } } } } } },
+    }
+    const hasUnfinishedLessons = {
+      modules: { some: { lessons: { some: { progress: { none: { userId: 'local-user', completed: true } } } } } },
+    }
     if (filter === 'in-progress') {
-      where.progress = {
-        some: { userId: 'local-user', completed: false, lessonId: null },
-      }
+      where.AND = [hasStartedLessons, hasUnfinishedLessons]
     } else if (filter === 'completed') {
-      where.progress = {
-        some: { userId: 'local-user', completed: true, lessonId: null },
-      }
+      where.AND = [
+        { modules: { some: { lessons: { some: {} } } } },
+        { NOT: hasUnfinishedLessons },
+      ]
     } else if (filter === 'not-started') {
-      where.NOT = {
-        progress: { some: { userId: 'local-user', lessonId: null } },
-      }
+      where.NOT = hasStartedLessons
     }
 
     // Build orderBy. Favorites are pinned above non-favorites for library organization.
@@ -74,12 +78,14 @@ export async function GET(request: NextRequest) {
     const courses = await prisma.course.findMany({
       where,
       orderBy,
-      skip: Math.max(0, skip),
-      take: limit,
+      // Progress is computed below, so sort it before applying pagination.
+      ...(sortBy === 'progress' ? {} : { skip: Math.max(0, skip), take: limit }),
       include: {
         _count: { select: { modules: true } },
         progress: {
-          where: { userId: 'local-user', lessonId: null },
+          where: { userId: 'local-user', lessonId: { not: null } },
+          select: { completed: true, lastWatched: true },
+          orderBy: { lastWatched: 'desc' },
         },
         courseTags: {
           include: { tag: true },
@@ -111,17 +117,10 @@ export async function GET(request: NextRequest) {
     })
 
     const coursesWithProgress = await Promise.all(courses.map(async (course) => {
-      const courseProgress = course.progress[0]
       const totalLessons = moduleLessonCounts.get(course.id) || 0
-      let completedLessons = 0
-      let percentage = 0
-      let lastWatched = null
-
-      if (courseProgress) {
-        completedLessons = courseProgress.completed ? totalLessons : 0
-        percentage = courseProgress.completed ? 100 : 0
-        lastWatched = courseProgress.lastWatched.toISOString()
-      }
+      const completedLessons = course.progress.filter(progress => progress.completed).length
+      const percentage = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0
+      const lastWatched = course.progress[0]?.lastWatched.toISOString() ?? null
 
       return {
         ...course,
@@ -135,9 +134,9 @@ export async function GET(request: NextRequest) {
 
     if (sortBy === 'progress') {
       coursesWithProgress.sort((a, b) =>
-        sortOrder === 'asc'
+        Number(b.favorited) - Number(a.favorited) || (sortOrder === 'asc'
           ? a.progress.percentage - b.progress.percentage
-          : b.progress.percentage - a.progress.percentage
+          : b.progress.percentage - a.progress.percentage)
       )
     }
 
@@ -148,7 +147,9 @@ export async function GET(request: NextRequest) {
     })
 
     return NextResponse.json({
-      courses: coursesWithProgress,
+      courses: sortBy === 'progress'
+        ? coursesWithProgress.slice(Math.max(0, skip), Math.max(0, skip) + limit)
+        : coursesWithProgress,
       tags,
       pagination: {
         page,
@@ -158,7 +159,7 @@ export async function GET(request: NextRequest) {
         hasNext: page < totalPages,
         hasPrev: page > 1,
       },
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Courses API error:', error)
     return NextResponse.json(

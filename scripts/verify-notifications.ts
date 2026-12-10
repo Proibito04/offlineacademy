@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { NextRequest } from 'next/server'
@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma'
 import { scanCoursesDirectory } from '@/lib/scanner'
 import { GET, PATCH } from '@/app/api/notifications/route'
 import { POST as startScan } from '@/app/api/scan/route'
+import { runMediaProcess } from '@/lib/media-process'
 
 const request = (body?: unknown, before?: string) => new NextRequest(`http://localhost/api/notifications${before ? `?before=${before}` : ''}`, body === undefined ? {} : {
   method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -26,7 +27,11 @@ async function main() {
     process.env.COURSES_ROOT = root
     const directory = join(root, 'Notification Course', '01 - Lessons')
     await mkdir(directory, { recursive: true })
-    await writeFile(join(directory, '01 - Introduction.mp4'), '')
+    const fixture = join(directory, '01 - Introduction.mp4')
+    await runMediaProcess(process.env.FFMPEG_PATH || 'ffmpeg', [
+      '-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+      '-i', 'color=c=blue:s=128x72:r=10', '-t', '1', '-c:v', 'mpeg4', fixture,
+    ])
     const activeScan = startScan(new NextRequest('http://localhost/api/scan', { method: 'POST' }))
     assert.equal((await startScan(new NextRequest('http://localhost/api/scan', { method: 'POST' }))).status, 409, 'Overlapping scans must be rejected')
     assert.deepEqual((await (await activeScan).json()).errors, [])
@@ -39,7 +44,7 @@ async function main() {
     await scanCoursesDirectory()
     assert.equal((await list()).unreadCount, 0, 'Existing lessons must not be backfilled')
 
-    await writeFile(join(directory, '02 - New lesson.mp4'), '')
+    await cp(fixture, join(directory, '02 - New lesson.mp4'))
     const scan = await scanCoursesDirectory()
     assert.deepEqual(scan.errors, [])
     assert.equal(scan.lessonsCreated, 1)

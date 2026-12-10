@@ -117,7 +117,7 @@ export function QuizPlayer({ quiz, lessonId, courseId, moduleId, onCompleted }: 
   if (!started) {
     return (
       <div className="mx-auto w-full max-w-3xl p-4 sm:p-6">
-        <Card className="border-border/60 bg-card/80 backdrop-blur">
+        <Card className="border-border/60">
           <CardHeader className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -185,7 +185,7 @@ export function QuizPlayer({ quiz, lessonId, courseId, moduleId, onCompleted }: 
 
   return (
     <div className="mx-auto w-full max-w-4xl p-4 sm:p-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-card/80 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-card px-4 py-3">
         <div>
           <p className="text-sm text-muted-foreground">Quiz in progress</p>
           <h2 className="text-xl font-semibold">{quizData.title}</h2>
@@ -203,15 +203,15 @@ export function QuizPlayer({ quiz, lessonId, courseId, moduleId, onCompleted }: 
         const isWrong = submitted && answered && selected !== question.answerIndex
 
         return (
-          <Card key={question.id} className="border-border/60 bg-card/80">
+          <Card key={question.id} className="border-border/60">
             <CardHeader>
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <Badge variant="outline" className="mb-2">Question {index + 1}</Badge>
                   <CardTitle className="text-lg leading-snug">{question.prompt}</CardTitle>
                 </div>
-                {submitted && isCorrect && <CheckCircle2 className="h-5 w-5 text-green-400 shrink-0" />}
-                {submitted && isWrong && <XCircle className="h-5 w-5 text-red-400 shrink-0" />}
+                {submitted && isCorrect && <CheckCircle2 className="h-5 w-5 text-primary shrink-0" />}
+                {submitted && isWrong && <XCircle className="h-5 w-5 text-destructive shrink-0" />}
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -226,18 +226,19 @@ export function QuizPlayer({ quiz, lessonId, courseId, moduleId, onCompleted }: 
                       key={`${question.id}-${optionIndex}`}
                       type="button"
                       onClick={() => !submitted && chooseAnswer(question.id, optionIndex)}
+                      aria-pressed={active}
                       className={[
-                        'rounded-lg border px-4 py-3 text-left transition-colors',
+                        'rounded-md border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                         active ? 'border-primary bg-primary/10' : 'border-border/60 bg-background hover:bg-muted/40',
-                        revealCorrect ? 'border-green-500/60 bg-green-500/10' : '',
-                        revealWrong ? 'border-red-500/60 bg-red-500/10' : '',
+                        revealCorrect ? 'border-primary/60 bg-primary/10' : '',
+                        revealWrong ? 'border-destructive/60 bg-destructive/10' : '',
                         submitted ? 'cursor-default' : '',
                       ].join(' ')}
                     >
                       <div className="flex items-center justify-between gap-3">
                         <span>{option}</span>
-                        {submitted && revealCorrect && <CheckCircle2 className="h-4 w-4 text-green-400" />}
-                        {submitted && revealWrong && <XCircle className="h-4 w-4 text-red-400" />}
+                        {submitted && revealCorrect && <CheckCircle2 className="h-4 w-4 text-primary" />}
+                        {submitted && revealWrong && <XCircle className="h-4 w-4 text-destructive" />}
                       </div>
                     </button>
                   )
@@ -254,12 +255,12 @@ export function QuizPlayer({ quiz, lessonId, courseId, moduleId, onCompleted }: 
         )
       })}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-card/80 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-card px-4 py-3">
         <div className="text-sm text-muted-foreground">
           {submitted ? (
             <span>
               Score: <span className="font-semibold text-foreground">{score}/{totalQuestions}</span> —{' '}
-              <span className={passed ? 'text-green-400 font-semibold' : 'text-red-400 font-semibold'}>
+              <span className={passed ? 'text-primary font-semibold' : 'text-destructive font-semibold'}>
                 {passed ? 'Passed' : 'Not passed yet'}
               </span>
             </span>

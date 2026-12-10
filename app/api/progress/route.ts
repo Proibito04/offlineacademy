@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getAnalyticsData } from '@/lib/analytics'
 import { z } from 'zod'
+import { updateCourseProgress } from '@/lib/course-progress-summary'
 
 const progressSchema = z.object({
   lessonId: z.string(),
@@ -21,6 +22,10 @@ export async function POST(request: NextRequest) {
     }
 
     const { lessonId, courseId, moduleId, position, completed } = parsed.data
+
+    const lesson = await prisma.lesson.findFirst({ where: { id: lessonId, moduleId, module: { courseId } }, select: { type: true } })
+    if (!lesson) return NextResponse.json({ error: 'Lesson not found.' }, { status: 404 })
+    if (lesson.type === 'EXERCISE') return NextResponse.json({ error: 'Submit an exercise attempt to record progress.' }, { status: 409 })
 
     const progress = await prisma.progress.upsert({
       where: {
@@ -48,50 +53,7 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    // Also maintain a course-level summary row so course pages can resume correctly.
-    // This is stored separately from lesson progress using null lessonId/moduleId.
-    const totalLessons = await prisma.lesson.count({
-      where: { module: { courseId } },
-    })
-    const completedLessons = await prisma.lesson.count({
-      where: {
-        module: { courseId },
-        progress: { some: { userId: 'local-user', completed: true } },
-      },
-    })
-
-    if (totalLessons > 0) {
-      const courseCompleted = completedLessons === totalLessons
-      const courseProgressData = {
-        userId: 'local-user',
-        courseId,
-        lessonId: null,
-        moduleId: null,
-        position,
-        completed: courseCompleted,
-        lastWatched: new Date(),
-      }
-
-      const existingCourseProgress = await prisma.progress.findFirst({
-        where: {
-          userId: 'local-user',
-          courseId,
-          lessonId: null,
-          moduleId: null,
-        },
-      })
-
-      if (existingCourseProgress) {
-        await prisma.progress.update({
-          where: { id: existingCourseProgress.id },
-          data: courseProgressData,
-        })
-      } else {
-        await prisma.progress.create({
-          data: courseProgressData,
-        })
-      }
-    }
+    await updateCourseProgress(prisma, courseId, position)
 
     return NextResponse.json({ success: true, progress })
   } catch (error) {
@@ -108,7 +70,7 @@ export async function GET(request: NextRequest) {
     const type = searchParams.get('type') // 'continue' or 'completed'
 
     if (type === 'continue') {
-      // Get in-progress lessons
+      // Resume the most recently watched unfinished lesson from each course.
       const progressRecords = await prisma.progress.findMany({
         where: {
           userId: 'local-user',
@@ -117,7 +79,7 @@ export async function GET(request: NextRequest) {
           lesson: { module: { course: { hidden: false } } },
         },
         orderBy: { lastWatched: 'desc' },
-        take: 20,
+        distinct: ['courseId'],
         include: {
           lesson: {
             include: {

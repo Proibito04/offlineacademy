@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { ensureModuleQuizCache, syncQuizLessonFromCache, shouldSkipQuizGeneration } from '@/lib/quiz'
+import { ensureLessonQuizCache, syncQuizLessonFromCache } from '@/lib/quiz'
+import { getCoursesRootPath } from '@/lib/course-settings'
 import type { QuizSource } from '@/lib/quiz-types'
 import { z } from 'zod'
-import { join, dirname } from 'path'
 
 const requestSchema = z.object({
   lessonId: z.string().min(1),
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
       },
     })
 
-    if (!lesson) {
+    if (!lesson || lesson.module.course.hidden) {
       return NextResponse.json({ error: 'Lesson not found' }, { status: 404 })
     }
 
@@ -51,16 +51,8 @@ export async function POST(request: Request) {
     }
 
     const source = parsed.data.source || await getQuizSource()
-    const topic = parsed.data.topic?.trim() || lesson.module.name
-    const modulePath = join(lesson.module.course.path, lesson.module.name)
-    const moduleShouldSkip = await shouldSkipQuizGeneration(modulePath, topic)
-    if (moduleShouldSkip) {
-      return NextResponse.json({ error: 'Quiz generation skipped for this module' }, { status: 400 })
-    }
-
-    const cache = await ensureModuleQuizCache({
-      modulePath,
-      topic,
+    const cache = await ensureLessonQuizCache(lesson, {
+      topic: parsed.data.topic,
       source,
       force: parsed.data.force ?? Boolean(parsed.data.topic),
     })
@@ -71,9 +63,9 @@ export async function POST(request: Request) {
 
     const synced = await syncQuizLessonFromCache({
       moduleId: lesson.moduleId,
-      modulePath,
-      courseRoot: dirname(lesson.module.course.path),
-      topic,
+      modulePath: cache.modulePath,
+      courseRoot: await getCoursesRootPath(),
+      topic: parsed.data.topic?.trim() || cache.quiz.topic,
       source,
       autoFetch: false,
       force: false,

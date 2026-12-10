@@ -1,19 +1,22 @@
-import { scanCoursesDirectory, getCoursesRootPath } from '@/lib/scanner'
+import { scanCoursesDirectory, scanCoursesFull, getCoursesRootPath } from '@/lib/scanner'
 import { prisma } from '@/lib/prisma'
 
 async function main() {
+  const args = process.argv.slice(2)
+  if (args.some(argument => argument !== '--full')) throw new Error('Usage: bun scripts/scan.ts [--full]')
   const coursesRoot = await getCoursesRootPath()
   console.log('Starting course directory scan...')
   console.log('Scanning: ' + coursesRoot)
   
   const startTime = Date.now()
-  const result = await scanCoursesDirectory()
+  const result = args.includes('--full') ? await scanCoursesFull() : await scanCoursesDirectory()
   const duration = Date.now() - startTime
 
   console.log('\nScan Results:')
   console.log('  Courses: ' + result.coursesCreated + ' created, ' + result.coursesUpdated + ' updated')
   console.log('  Modules: ' + result.modulesCreated + ' created, ' + result.modulesUpdated + ' updated')
   console.log('  Lessons: ' + result.lessonsCreated + ' created, ' + result.lessonsUpdated + ' updated')
+  console.log('  Video durations: ' + result.videosScanned + ' checked, ' + result.videosUpdated + ' updated')
   console.log('  Duration: ' + duration + 'ms')
 
   if (result.errors.length > 0) {

@@ -1,9 +1,8 @@
-// OfflineAcademy Service Worker v7 — Keep API requests live and failures readable
-// Logs to console so you can verify it's controlling the page
+// Downloaded videos live in IndexedDB, independently of this build cache.
 
-const CACHE = "oa-v7"
+const CACHE = "oa-v11"
+const DOWNLOADS = '/downloads'
 const ASSETS = [
-  '/',
   '/site.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
@@ -11,9 +10,25 @@ const ASSETS = [
 
 self.addEventListener('install', e => {
   console.log('[SW] Installing')
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)))
-  self.skipWaiting()
+  e.waitUntil(installDownloadsPlayer().then(() => self.skipWaiting()))
 })
+
+async function installDownloadsPlayer() {
+  const cache = await caches.open(CACHE)
+  const page = await fetch(DOWNLOADS, { cache: 'reload' })
+  if (!page.ok || !page.headers.get('Content-Type')?.includes('text/html')) throw new Error('Downloads page unavailable')
+  const html = await page.clone().text()
+  // Next emits the scripts, stylesheets and preloaded font for this static
+  // route in its HTML. Pin them with the document so a cold launch can hydrate.
+  const assets = new Set(ASSETS)
+  for (const tag of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
+    const path = /\b(?:src|href)="(\/_next\/static\/[^"]+)"/i.exec(tag[0])?.[1]
+    if (path) assets.add(path.replaceAll('&amp;', '&'))
+  }
+  if (assets.size === ASSETS.length) throw new Error('Downloads player assets unavailable')
+  await cache.addAll([...assets].map(path => new Request(new URL(path, self.location.origin), { cache: 'reload' })))
+  await cache.put(DOWNLOADS, page)
+}
 
 self.addEventListener('activate', e => {
   console.log('[SW] Activating')
@@ -26,7 +41,23 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)
-  console.log('[SW] Fetch:', url.pathname)
+
+  // Let the browser handle OAuth form redirects, cookies, and the loopback callback.
+  if (e.request.mode === 'navigate' && (url.pathname === '/api/chatgpt' || url.pathname === '/api/chatgpt/callback')) return
+
+  // Fetching an XHR upload through a worker hides native upload progress events.
+  // Let lesson videos and their chunks use the browser's network stack directly.
+  if (e.request.method !== 'GET' && e.request.method !== 'HEAD' &&
+    /^\/api\/courses\/[^/]+\/lessons(?:\/uploads(?:\/[^/]+)?)?\/?$/.test(url.pathname)) return
+
+  // Preserve native range requests, cancellation and HTTP caching for media.
+  // A synthetic JSON fallback is not a valid video or subtitle response.
+  if (
+    url.pathname.startsWith('/api/files/') ||
+    e.request.destination === 'video' ||
+    e.request.destination === 'audio' ||
+    e.request.headers.has('range')
+  ) return
 
   // Settings and scan results must never come from an old offline cache.
   if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
@@ -40,7 +71,13 @@ self.addEventListener('fetch', e => {
   // Cache Storage only supports GET requests.
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return
 
-  // Never cache Next.js runtime/dev chunks or HMR/RSC payloads. Stale chunks can keep old runtime errors alive.
+  // Only the Downloads build assets pinned at install can be served offline.
+  if (url.pathname.startsWith('/_next/static/')) {
+    e.respondWith(buildAsset(e.request))
+    return
+  }
+
+  // Bypass runtime/dev requests and HMR payloads.
   if (
     url.pathname === '/sw.js' ||
     url.pathname.startsWith('/_next/') ||
@@ -51,15 +88,15 @@ self.addEventListener('fetch', e => {
     return
   }
 
-  // Keep analytics fully live while debugging/runtime data is dynamic.
-  if (url.pathname === '/analytics') {
-    e.respondWith(fetch(e.request))
+  // A cached server-rendered watch page still needs live APIs. Route offline
+  // launches and bookmarked lessons into the self-contained Downloads player.
+  if (e.request.mode === 'navigate') {
+    e.respondWith(navigate(e.request, url))
     return
   }
 
-  // Navigation (main page) — network first, cache fallback
-  if (e.request.mode === 'navigate') {
-    e.respondWith(networkFirst(e.request))
+  if (url.pathname === '/analytics' || e.request.headers.has('rsc')) {
+    e.respondWith(fetch(e.request))
     return
   }
 
@@ -72,6 +109,32 @@ self.addEventListener('fetch', e => {
   // Default: network first
   e.respondWith(networkFirst(e.request))
 })
+
+async function buildAsset(request) {
+  const cached = await (await caches.open(CACHE)).match(request)
+  if (cached?.headers.get('Cache-Control')?.includes('immutable')) return cached
+  try {
+    const response = await fetch(request)
+    return response.ok ? response : cached || response
+  } catch {
+    return cached || Response.error()
+  }
+}
+
+async function navigate(request, url) {
+  try {
+    // A warm HTTP cache could return the online library even in airplane mode.
+    const response = await fetch(request, { cache: 'no-store' })
+    if (response.status < 500) return response
+  } catch {}
+  if (url.pathname === DOWNLOADS || url.pathname === DOWNLOADS + '/') {
+    return (await (await caches.open(CACHE)).match(DOWNLOADS)) || Response.error()
+  }
+  const fallback = new URL(DOWNLOADS, url.origin)
+  const lesson = /^\/watch\/([^/]+)\/?$/.exec(url.pathname)
+  if (lesson) fallback.searchParams.set('lesson', decodeURIComponent(lesson[1]))
+  return Response.redirect(fallback.href, 302)
+}
 
 async function cacheFirst(req) {
   const cache = await caches.open(CACHE)
@@ -99,6 +162,10 @@ async function networkFirst(req) {
 }
 
 self.addEventListener('message', e => {
+  if (e.data === 'check-downloads-player') {
+    e.waitUntil(caches.open(CACHE).then(cache => cache.match(DOWNLOADS))
+      .then(page => e.ports[0].postMessage(page ? 'ready' : 'unavailable')))
+  }
   if (e.data === 'get-diagnostic') {
     e.ports[0].postMessage({
       cache: CACHE,
@@ -108,4 +175,4 @@ self.addEventListener('message', e => {
   }
 })
 
-console.log('[SW] Loaded - version 7')
+console.log('[SW] Loaded - version 11')

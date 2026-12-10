@@ -70,8 +70,8 @@ export function useCourses(options: UseCoursesOptions = {}) {
     return () => clearTimeout(timer)
   }, [search])
 
-  const fetchCourses = useCallback(async () => {
-    setLoading(true)
+  const fetchCourses = useCallback(async (background = false) => {
+    if (!background) setLoading(true)
     setError(null)
 
     const params = new URLSearchParams({
@@ -84,7 +84,7 @@ export function useCourses(options: UseCoursesOptions = {}) {
     })
 
     try {
-      const response = await fetch(`/api/courses?${params.toString()}`)
+      const response = await fetch(`/api/courses?${params.toString()}`, { cache: 'no-store' })
       if (!response.ok) {
         throw new Error('Failed to fetch courses')
       }
@@ -101,7 +101,7 @@ export function useCourses(options: UseCoursesOptions = {}) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch courses')
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
     }
   }, [pagination.page, pagination.limit, debouncedSearch, filter, sortBy, sortOrder])
 
@@ -110,9 +110,20 @@ export function useCourses(options: UseCoursesOptions = {}) {
   }, [fetchCourses])
 
   useEffect(() => {
-    const refresh = () => { void fetchCourses() }
+    const refresh = () => { void fetchCourses(true) }
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
     window.addEventListener('courses-updated', refresh)
-    return () => window.removeEventListener('courses-updated', refresh)
+    window.addEventListener('focus', refresh)
+    window.addEventListener('pageshow', refresh)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      window.removeEventListener('courses-updated', refresh)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('pageshow', refresh)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
   }, [fetchCourses])
 
   const goToPage = (page: number) => {

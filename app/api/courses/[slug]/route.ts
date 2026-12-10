@@ -3,15 +3,13 @@ import { rm } from 'fs/promises'
 import { resolve, sep } from 'path'
 import { prisma } from '@/lib/prisma'
 import { z } from 'zod'
+import { removeLessonUpload } from '@/lib/lesson-upload-storage'
+import { courseLessonStateKey } from '@/lib/course-lesson-state'
+import { getCoursesRootPath } from '@/lib/course-settings'
 
 const renameSchema = z.object({ displayName: z.string().trim().min(1).max(200) })
 const tagSchema = z.object({ tagId: z.string().min(1) })
 const favoriteSchema = z.object({ favorited: z.boolean() })
-
-async function getCoursesRootPath() {
-  const setting = await prisma.setting.findUnique({ where: { key: 'coursesRoot' } })
-  return setting?.value || './My_Courses'
-}
 
 async function findCourse(slug: string, includeHidden = false) {
   return prisma.course.findFirst({
@@ -136,8 +134,16 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
         )
       }
 
+      const lessons = await prisma.lesson.findMany({
+        where: { module: { courseId: existing.id } }, select: { filePath: true },
+      })
       await rm(absoluteCoursePath, { recursive: true, force: true })
-      await prisma.course.delete({ where: { id: existing.id } })
+      // App uploads live outside the imported course directory, alongside SQLite.
+      for (const lesson of lessons) await removeLessonUpload(lesson.filePath)
+      await prisma.$transaction([
+        prisma.course.delete({ where: { id: existing.id } }),
+        prisma.setting.deleteMany({ where: { key: courseLessonStateKey(existing.id) } }),
+      ])
 
       return NextResponse.json({ success: true, deletedFromDisk: true, path: absoluteCoursePath })
     }

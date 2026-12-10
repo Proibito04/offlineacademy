@@ -95,7 +95,7 @@ export function LessonNotifications() {
   return (
     <DropdownMenu onOpenChange={open => { menuOpen.current = open; if (open) void refresh() }}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="header-control relative shrink-0" aria-label={`New lessons${unreadCount ? `, ${unreadCount} unread` : ''}`}>
+        <Button variant="ghost" size="icon" className="relative shrink-0" aria-label={`New lessons${unreadCount ? `, ${unreadCount} unread` : ''}`}>
           <Bell className="h-5 w-5" />
           {unreadCount > 0 && (
             <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1 text-[10px] font-bold leading-5 text-primary-foreground">
@@ -116,7 +116,7 @@ export function LessonNotifications() {
         <DropdownMenuSeparator />
         <div className="max-h-[min(65vh,28rem)] overflow-y-auto">
           {!loaded && <p className="p-5 text-sm text-muted-foreground">Loading new lessons…</p>}
-          {error && <div role="alert" className="p-3 text-sm text-destructive">{error} <button className="underline" onClick={() => void refresh()}>Retry</button></div>}
+          {error && <div role="alert" className="p-3 text-sm text-destructive">{error} <Button variant="link" size="sm" onClick={() => void refresh()}>Retry</Button></div>}
           {loaded && !error && notifications.length === 0 && (
             <p className="p-5 text-sm text-muted-foreground">You’re up to date. Newly imported lessons will appear here.</p>
           )}

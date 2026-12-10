@@ -1,9 +1,12 @@
 import 'server-only'
 
-import { mkdir, readFile, writeFile, readdir } from 'fs/promises'
-import { dirname, join, relative, basename } from 'path'
+import { mkdir, readFile, writeFile, readdir, realpath } from 'fs/promises'
+import { dirname, join, relative, basename, resolve, sep, isAbsolute } from 'path'
 import { randomUUID } from 'crypto'
 import { prisma } from '@/lib/prisma'
+import { managedImportedLessonData, RemovedCourseLessonError } from '@/lib/course-lesson-state'
+import { getCoursesRootPath } from '@/lib/course-settings'
+import { resolveMediaPath } from '@/lib/transcription'
 import type { QuizCache, QuizQuestion, QuizSource } from './quiz-types'
 import { normalizeQuizTopic } from './quiz-types'
 
@@ -480,6 +483,48 @@ export function getQuizCachePath(modulePath: string) {
   return join(modulePath, QUIZ_CACHE_FILE)
 }
 
+type QuizLessonSource = {
+  type: string
+  filePath: string
+  module: { name: string; directory?: string | null; course: { path: string } }
+}
+
+/** Presentation moves must never change which cached quiz a lesson plays. */
+export async function ensureLessonQuizCache(lesson: QuizLessonSource, options: { source: QuizSource; topic?: string; force?: boolean }) {
+  const coursesRoot = await getCoursesRootPath()
+  let modulePath: string
+  let cachePath: string
+  if (lesson.type === 'QUIZ') {
+    if (basename(lesson.filePath) !== QUIZ_CACHE_FILE) throw new Error('Invalid quiz source path.')
+    try {
+      cachePath = await resolveMediaPath(coursesRoot, lesson.filePath)
+      modulePath = dirname(cachePath)
+    } catch (error) {
+      if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code || '')) throw error
+      // A missing cache can still be generated in its original directory. Check
+      // both the lexical path and its real parent before any read or write.
+      if (!lesson.filePath || isAbsolute(lesson.filePath) || lesson.filePath.includes('\0')) throw new Error('Invalid quiz source path.')
+      const root = await realpath(resolve(coursesRoot))
+      const requested = resolve(root, lesson.filePath)
+      if (!requested.startsWith(root + sep)) throw new Error('Quiz source escapes the course library.')
+      modulePath = await realpath(dirname(requested))
+      if (!modulePath.startsWith(root + sep)) throw new Error('Quiz source escapes the course library.')
+      cachePath = join(modulePath, basename(requested))
+    }
+  } else {
+    const root = await realpath(resolve(coursesRoot))
+    modulePath = await realpath(join(lesson.module.course.path, lesson.module.directory ?? lesson.module.name))
+    if (!modulePath.startsWith(root + sep)) throw new Error('Quiz source escapes the course library.')
+    cachePath = getQuizCachePath(modulePath)
+  }
+
+  const existing = await loadQuizCache(cachePath)
+  if (existing && !options.force) return { quiz: existing, cachePath, modulePath, created: false }
+  const topic = options.topic?.trim() || existing?.topic || (lesson.type === 'QUIZ' ? basename(modulePath) : lesson.module.name)
+  const generated = await ensureModuleQuizCache({ modulePath, topic, source: options.source, force: options.force })
+  return generated ? { ...generated, modulePath } : null
+}
+
 export async function syncQuizLessonFromCache(options: {
   moduleId: string
   modulePath: string
@@ -510,45 +555,34 @@ export async function syncQuizLessonFromCache(options: {
     return null
   }
 
-  const existingLesson = await prisma.lesson.findUnique({
-    where: { moduleId_slug: { moduleId: options.moduleId, slug: 'quiz' } },
-    select: { id: true },
-  })
-
   const filePath = relative(options.courseRoot, cachePath).replace(/\\\\/g, '/')
   const order = options.lessonOrder ?? await prisma.lesson.count({ where: { moduleId: options.moduleId } })
-  const lesson = await prisma.lesson.upsert({
-    where: { moduleId_slug: { moduleId: options.moduleId, slug: 'quiz' } },
-    update: {
-      title: quiz.title || 'Quiz',
-      order,
-      filePath,
-      fileName: 'quiz_cache.json',
-      mimeType: 'application/json',
-      type: 'QUIZ',
-      duration: null,
-      thumbnail: null,
-      subtitlePath: null,
-    },
-    create: {
-      title: quiz.title || 'Quiz',
-      slug: 'quiz',
-      order,
-      filePath,
-      fileName: 'quiz_cache.json',
-      mimeType: 'application/json',
-      type: 'QUIZ',
-      duration: null,
-      thumbnail: null,
-      subtitlePath: null,
-      moduleId: options.moduleId,
-    },
-  })
+  let result
+  try {
+    result = await prisma.$transaction(async client => {
+      const module = await client.module.findUniqueOrThrow({ where: { id: options.moduleId }, select: { courseId: true } })
+      const data = await managedImportedLessonData(module.courseId, {
+        title: quiz!.title || 'Quiz', slug: 'quiz', order, filePath,
+        fileName: 'quiz_cache.json', mimeType: 'application/json', type: 'QUIZ',
+        duration: null, subtitlePath: null, moduleId: options.moduleId,
+      }, client)
+      const existing = await client.lesson.findFirst({ where: { module: { courseId: module.courseId }, type: 'QUIZ', OR: [
+        { filePath }, { moduleId: data.moduleId, slug: data.slug },
+      ] } })
+      const lesson = existing
+        ? await client.lesson.update({ where: { id: existing.id }, data })
+        : await client.lesson.create({ data })
+      return { lesson, created: !existing }
+    })
+  } catch (error) {
+    if (error instanceof RemovedCourseLessonError) return null
+    throw error
+  }
 
   return {
     quiz,
     cachePath,
-    lesson,
-    created: !existingLesson,
+    lesson: result.lesson,
+    created: result.created,
   }
 }

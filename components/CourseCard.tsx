@@ -4,7 +4,6 @@ import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
-  Play,
   Clock,
   CheckCircle,
   EllipsisVertical,
@@ -17,19 +16,11 @@ import {
   BrainCircuit,
   Loader2,
   ImagePlus,
+  Settings,
 } from 'lucide-react'
-import {
-  VideoCamera,
-  ViewGrid,
-  BookStack,
-  Database,
-  Folder,
-  Code,
-  Computer,
-  Shield,
-  Network,
-} from 'iconoir-react'
+import { VideoCamera, ViewGrid } from 'iconoir-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
@@ -65,27 +56,6 @@ interface CourseCardProps {
   onChanged?: () => void | Promise<void>
 }
 
-function getCourseIcon(name: string) {
-  const n = name.toLowerCase()
-  if (n.includes('hashicorp') || n.includes('terraform') || n.includes('vault') || n.includes('consul')) return <Shield className="h-5 w-5" />
-  if (n.includes('linux') || n.includes('shell') || n.includes('bash') || n.includes('terminal')) return <Computer className="h-5 w-5" />
-  if (n.includes('code') || n.includes('program') || n.includes('develop') || n.includes('python') || n.includes('javascript')) return <Code className="h-5 w-5" />
-  if (n.includes('automat') || n.includes('n8n') || n.includes('workflow') || n.includes('zapier')) return <Network className="h-5 w-5" />
-  if (n.includes('database') || n.includes('sql') || n.includes('db')) return <Database className="h-5 w-5" />
-  if (n.includes('folder') || n.includes('file') || n.includes('system')) return <Folder className="h-5 w-5" />
-  return <BookStack className="h-5 w-5" />
-}
-
-function getCourseIconColor(name: string) {
-  const n = name.toLowerCase()
-  if (n.includes('hashicorp') || n.includes('terraform') || n.includes('vault') || n.includes('consul')) return 'text-primary'
-  if (n.includes('linux') || n.includes('shell') || n.includes('bash') || n.includes('terminal')) return 'text-emerald-400'
-  if (n.includes('code') || n.includes('program') || n.includes('develop') || n.includes('python') || n.includes('javascript')) return 'text-amber-400'
-  if (n.includes('automat') || n.includes('n8n') || n.includes('workflow') || n.includes('zapier')) return 'text-cyan-400'
-  if (n.includes('database') || n.includes('sql') || n.includes('db')) return 'text-blue-400'
-  return 'text-primary'
-}
-
 export function CourseCard({ course, onChanged }: CourseCardProps) {
   const router = useRouter()
   const [coverEditorOpen, setCoverEditorOpen] = React.useState(false)
@@ -103,9 +73,6 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
   const visibleTags = course.tags || []
   const categoryTags = visibleTags.filter((tag) => tag.name.startsWith('category:'))
   const plainTags = visibleTags.filter((tag) => !tag.name.startsWith('category:'))
-
-  const CourseIcon = getCourseIcon(course.name)
-  const iconColor = getCourseIconColor(course.name)
 
   const refreshLibrary = async () => {
     await onChanged?.()
@@ -132,7 +99,7 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
       await patchCourse({ favorited: !course.favorited })
     } catch (error) {
       console.error('Toggle favorite failed:', error)
-      window.alert('Sorry, the pin did not stick. The favorite goblin dropped it.')
+      window.alert('Could not update the favorite. Try again.')
     }
   }
 
@@ -182,7 +149,7 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
       await refreshLibrary()
     } catch (error) {
       console.error('Rename course failed:', error)
-      window.alert('Sorry, the rename did not stick. The little gremlin in the API tripped.')
+      window.alert('Could not rename the course. Try again.')
     }
   }
 
@@ -209,8 +176,8 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
       console.error('Delete course failed:', error)
       window.alert(
         isDiskDelete
-          ? 'Sorry, the disk delete did not stick. The server bumped into the filesystem goblin.'
-          : 'Sorry, the library delete did not stick. The server sneezed on the request.'
+          ? 'Could not delete the course files. Check that the course directory is writable.'
+          : 'Could not remove the course from the library. Try again.'
       )
     }
   }
@@ -274,27 +241,33 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
 
   return (
     <article className="block">
-      <Card className="glass-card-elevated group relative h-full flex flex-col overflow-hidden">
+      <Card className="group relative flex h-full flex-col overflow-hidden transition-colors hover:border-input">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="absolute right-3 top-3 z-30 h-9 w-9 rounded-full bg-black/40 text-white shadow-lg backdrop-blur-sm transition-all hover:bg-black/60"
+              className="absolute right-3 top-3 z-30 h-9 w-9 bg-black/75 text-white hover:bg-black/90 hover:text-white"
               aria-label={`Course actions for ${courseTitle}`}
             >
               <EllipsisVertical className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuItem asChild>
+              <Link href={`/course/${encodeURIComponent(course.slug)}/settings`} className="gap-2">
+                <Settings className="h-4 w-4" />
+                Course settings
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setCoverEditorOpen(true)} className="gap-2">
               <ImagePlus className="h-4 w-4" />
               Change cover
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={handleToggleFavorite} className="gap-2">
-              <Star className={course.favorited ? 'h-4 w-4 fill-amber-400 text-amber-400' : 'h-4 w-4'} />
+              <Star className={course.favorited ? 'h-4 w-4 fill-current text-warning' : 'h-4 w-4'} />
               {course.favorited ? 'Unpin favorite' : 'Pin favorite'}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={(event) => { event.preventDefault(); startQuickAction('tag') }} className="gap-2">
@@ -310,7 +283,7 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
                 <label className="mb-1 block text-xs font-medium text-muted-foreground">
                   {quickAction === 'tag' ? 'New tag' : 'New category'}
                 </label>
-                <input
+                <Input
                   value={quickActionValue}
                   onChange={(event) => setQuickActionValue(event.target.value)}
                   onKeyDown={(event) => {
@@ -319,7 +292,7 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
                     if (event.key === 'Escape') setQuickAction(null)
                   }}
                   placeholder={quickAction === 'tag' ? 'e.g. linux' : 'e.g. Cloud'}
-                  className="mb-2 h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+                  className="mb-2" aria-label={quickAction === 'tag' ? 'New tag' : 'New category'}
                   autoFocus
                 />
                 {quickActionError && <p className="mb-2 text-xs text-destructive">{quickActionError}</p>}
@@ -355,75 +328,51 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
           </DropdownMenuContent>
         </DropdownMenu>
 
-      <Link href={'/course/' + course.slug} className="absolute inset-0 z-10" aria-label={`Open ${courseTitle}`}>
-        <span className="sr-only">Open {courseTitle}</span>
-      </Link>
+        <Link href={'/course/' + course.slug} className="absolute inset-0 z-10 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={`Open ${courseTitle}`}>
+          <span className="sr-only">Open {courseTitle}</span>
+        </Link>
 
-      {/* Saved images fall back to a local illustration if unavailable. */}
-      <div className="relative aspect-video overflow-hidden rounded-t-xl bg-muted">
-        <CourseCover title={courseTitle} thumbnail={course.thumbnail} className="transition-transform duration-500 group-hover:scale-[1.02]" />
-        <Button type="button" variant="ghost" size="sm" onClick={() => setCoverEditorOpen(true)}
-          className="absolute bottom-3 right-3 z-30 h-8 gap-1.5 rounded-full border border-white/20 bg-black/45 px-2.5 text-xs text-white backdrop-blur-sm hover:bg-black/65 hover:text-white"
-          aria-label={`Change cover for ${courseTitle}`}>
-          <ImagePlus className="h-3.5 w-3.5" />Cover
-        </Button>
+        {/* Saved images fall back to a local illustration if unavailable. */}
+        <div className="relative aspect-video overflow-hidden rounded-t-lg bg-muted">
+          <CourseCover title={courseTitle} thumbnail={course.thumbnail} />
+          <Button type="button" variant="ghost" size="sm" onClick={() => setCoverEditorOpen(true)}
+            className="absolute bottom-3 right-3 z-30 h-8 gap-1.5 rounded-md border border-white/20 bg-black/75 px-2.5 text-xs text-white hover:bg-black/90 hover:text-white"
+            aria-label={`Change cover for ${courseTitle}`}>
+            <ImagePlus className="h-3.5 w-3.5" />Cover
+          </Button>
 
-        {/* Play overlay */}
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-          <button
-            type="button"
-            className="flex h-14 w-14 items-center justify-center rounded-full bg-primary/90 text-primary-foreground transition-all duration-300 hover:scale-110 hover:bg-primary"
-            aria-label="Play"
-          >
-            <Play className="ml-1 h-7 w-7" />
-          </button>
-        </div>
-
-        {/* Quiz regeneration overlay */}
-        {quizStatus === 'running' && (
-          <div className="absolute inset-x-3 bottom-3 z-30 rounded-xl border border-primary/30 bg-background/90 p-3 shadow-lg backdrop-blur-md">
-            <div className="mb-2 flex items-center gap-2 text-xs font-medium text-primary">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Regenerating quiz with QuizAPI...
-            </div>
-            <Progress value={70} className="h-1.5 gradient-progress" />
-          </div>
-        )}
-
-          {/* Progress overlay */}
-          {percentage > 0 && (
-            <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/50">
-              <Progress value={percentage} className="h-full gradient-progress bg-transparent" />
+          {/* Quiz regeneration overlay */}
+          {quizStatus === 'running' && (
+            <div className="absolute inset-x-3 bottom-3 z-30 rounded-lg border border-primary/30 bg-background p-3 shadow-lg">
+              <div className="mb-2 flex items-center gap-2 text-xs font-medium text-primary">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Regenerating quiz with QuizAPI...
+              </div>
+              <Progress value={70} className="h-1.5" />
             </div>
           )}
 
           {/* Completion / favorite badges */}
           <div className="absolute right-14 top-3 z-20 flex flex-col items-end gap-2">
             {course.favorited && (
-              <Badge variant="secondary" className="bg-amber-500/20 px-2.5 py-1 text-amber-300 border-amber-500/30 gap-1">
-                <Star className="h-3 w-3 fill-amber-300" />
+              <Badge variant="warning" className="bg-card">
+                <Star className="h-3 w-3 fill-current" />
                 Pinned
               </Badge>
             )}
             {percentage === 100 && total > 0 && (
-              <Badge variant="success" className="px-2.5 py-1 gap-1">
+              <Badge variant="success" className="bg-card">
                 <CheckCircle className="h-3 w-3" />
                 Complete
               </Badge>
             )}
           </div>
 
-          {/* Course Type Icon */}
-          <div className="absolute left-3 top-3 z-20">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-black/60 backdrop-blur-sm">
-              <span className={iconColor}>{CourseIcon}</span>
-            </div>
-          </div>
         </div>
 
         {/* Content */}
         <CardContent className="relative z-0 flex flex-1 flex-col p-5">
-          <h3 className="mb-2 line-clamp-1 text-lg font-semibold transition-colors group-hover:text-primary">{courseTitle}</h3>
+          <h3 className="mb-2 line-clamp-2 text-base font-semibold">{courseTitle}</h3>
 
           {course.description && (
             <p className="mb-4 flex-1 line-clamp-2 text-sm text-muted-foreground">{course.description}</p>
@@ -432,17 +381,17 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
           {visibleTags.length > 0 && (
             <div className="mb-4 flex flex-wrap gap-1.5">
               {categoryTags.slice(0, 2).map((tag) => (
-                <Badge key={tag.id} variant="secondary" className="bg-primary/10 text-primary border-primary/20">
+                <Badge key={tag.id} variant="secondary">
                   {tag.name.replace(/^category:/, '')}
                 </Badge>
               ))}
               {plainTags.slice(0, 3).map((tag) => (
-                <Badge key={tag.id} variant="outline" className="bg-white/5">
+                <Badge key={tag.id} variant="outline">
                   {tag.name}
                 </Badge>
               ))}
               {visibleTags.length > 5 && (
-                <Badge variant="outline" className="bg-white/5">+{visibleTags.length - 5}</Badge>
+                <Badge variant="outline">+{visibleTags.length - 5}</Badge>
               )}
             </div>
           )}
@@ -450,13 +399,13 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
           {/* Stats with Iconoir icons */}
           <div className="mb-4 flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
             {_count?.modules && (
-              <span className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1">
+              <span className="flex items-center gap-1.5">
                 <ViewGrid className="h-3 w-3" />
                 {_count.modules} modules
               </span>
             )}
             {total > 0 && (
-              <span className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1">
+              <span className="flex items-center gap-1.5">
                 <VideoCamera className="h-3 w-3" />
                 {total} lessons
               </span>
@@ -469,27 +418,27 @@ export function CourseCard({ course, onChanged }: CourseCardProps) {
             </div>
           )}
 
-          {/* Emerald Gradient Progress Bar */}
+          {/* Course progress */}
           {total > 0 && (
             <div className="mb-4">
               <div className="mb-1.5 flex justify-between text-xs text-muted-foreground">
                 <span>{completed} / {total} lessons</span>
                 <span className="font-semibold text-primary">{Math.round(percentage)}%</span>
               </div>
-              <Progress value={percentage} className="h-2.5 gradient-progress" />
+              <Progress value={percentage} className="h-1.5" />
             </div>
           )}
         </CardContent>
 
         {/* Footer */}
-        <CardFooter className="border-t border-white/5 px-5 pb-5 pt-0">
-          {lastWatched && (
+        {lastWatched && (
+          <CardFooter className="px-5 pb-4 pt-0">
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Clock className="h-3 w-3" />
               Last: {new Date(lastWatched).toLocaleDateString()}
             </span>
-          )}
-        </CardFooter>
+          </CardFooter>
+        )}
       </Card>
       <CoverEditor course={course} open={coverEditorOpen} onOpenChange={setCoverEditorOpen} onSaved={refreshLibrary} />
     </article>

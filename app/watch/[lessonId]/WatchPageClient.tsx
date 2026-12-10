@@ -6,15 +6,19 @@ import { useRouter } from 'next/navigation'
 import { CourseActions } from '@/app/course/[slug]/CourseActions'
 import { VideoPlayer } from '@/components/VideoPlayer'
 import { LessonEndScreen } from '@/components/LessonEndScreen'
-import { saveProgressFn, markCompleteFn } from '@/lib/watch-progress'
 import { LessonMaterials, type LessonMaterial } from '@/components/LessonMaterials'
+import { LessonNotebook } from '@/components/LessonNotebook'
+import { LessonTranscript, useLessonTranscript, type LessonTranscriptView } from '@/components/LessonTranscript'
 import { courseFileUrl } from '@/lib/course-file-url'
+import { saveProgressFn, markCompleteFn } from '@/lib/watch-progress'
 import { getLessonThumbnailUrl } from '@/lib/lesson-thumbnail'
 import { getCourseDisplayName } from '@/lib/course-display'
+import { isLessonActivity } from '@/lib/course-lesson-groups'
 import { CoverEditor } from '@/components/CoverEditor'
 import { ModuleAccordion } from '@/components/ModuleAccordion'
 import { LessonBookmarks } from '@/components/LessonBookmarks'
 import { QuizPlayer } from '@/components/QuizPlayer'
+import { ExercisePlayer } from '@/components/ExercisePlayer'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -90,6 +94,7 @@ interface CourseType {
       type: string
       duration: number | null
       moduleId: string
+      parentLessonId: string | null
       thumbnail?: string | null
       filePath?: string | null
       progress?: { completed: boolean; position: number; lastWatched: Date | string | null } | null
@@ -116,19 +121,21 @@ interface WatchPageClientProps {
 
 const lessonTypeIcons: Record<string, React.ReactNode> = {
   VIDEO: <Film className="h-4 w-4 text-red-400" />,
-  AUDIO: <Music className="h-4 w-4 text-purple-400" />,
+  AUDIO: <Music className="h-4 w-4 text-muted-foreground" />,
   PDF: <FileText className="h-4 w-4 text-red-500" />,
-  MARKDOWN: <FileText className="h-4 w-4 text-blue-400" />,
-  HTML: <FileText className="h-4 w-4 text-orange-400" />,
-  IMAGE: <ImageIcon className="h-4 w-4 text-green-400" />,
+  MARKDOWN: <FileText className="h-4 w-4 text-muted-foreground" />,
+  HTML: <FileText className="h-4 w-4 text-muted-foreground" />,
+  IMAGE: <ImageIcon className="h-4 w-4 text-primary" />,
   QUIZ: <HelpCircle className="h-4 w-4 text-amber-400" />,
+  EXERCISE: <BookOpen className="h-4 w-4 text-primary" />,
   OTHER: <FileText className="h-4 w-4 text-muted-foreground" />,
 }
 
-function VideoContent({ lesson, lessonProgress, onSave, onEnd, onComplete, renderEndScreen, onTimeUpdate, seekRequest, playerType, poster }: {
+function VideoContent({ lesson, courseTitle, lessonProgress, onSave, onEnd, onComplete, renderEndScreen, onTimeUpdate, seekRequest, playerType, poster, generatedTranscript }: {
+  courseTitle: string
   poster: string
   playerType: VideoPlayerType
-  lesson: { id: string; filePath: string; thumbnail: string | null; duration: number | null; subtitlePath: string | null; subtitles?: SubtitleTrackType[] }
+  lesson: { id: string; title: string; filePath: string; thumbnail: string | null; duration: number | null; subtitlePath: string | null; subtitles?: SubtitleTrackType[] }
   lessonProgress: { completed: boolean; position: number; lastWatched: string }
   onSave: (position: number) => void
   onEnd: (time: number) => void
@@ -136,25 +143,34 @@ function VideoContent({ lesson, lessonProgress, onSave, onEnd, onComplete, rende
   renderEndScreen: (onReplay: () => void) => React.ReactNode
   onTimeUpdate: (time: number) => void
   seekRequest: { time: number; nonce: number } | null
+  generatedTranscript: LessonTranscriptView | null
 }) {
   const subtitleTracks = React.useMemo(() => {
-    if (lesson.subtitles && lesson.subtitles.length > 0) {
-      return lesson.subtitles.map(track => ({
+    const imported = lesson.subtitles && lesson.subtitles.length > 0
+      ? lesson.subtitles.map(track => ({
         src: courseFileUrl(track.src),
         srcLang: track.lang,
         label: track.label,
         default: track.isDefault,
       }))
-    }
-
-    return lesson.subtitlePath
-      ? [{ src: courseFileUrl(lesson.subtitlePath), srcLang: 'en', label: 'English', default: true }]
-      : []
-  }, [lesson.subtitlePath, lesson.subtitles])
+      : lesson.subtitlePath
+        ? [{ src: courseFileUrl(lesson.subtitlePath), srcLang: 'en', label: 'English', default: true }]
+        : []
+    if (!generatedTranscript?.subtitleUrl || !generatedTranscript.language || generatedTranscript.stale) return imported
+    const labels: Record<string, string> = { en: 'English', fr: 'French', it: 'Italian' }
+    return [...imported, {
+      src: generatedTranscript.subtitleUrl,
+      srcLang: generatedTranscript.language,
+      label: `${labels[generatedTranscript.language] || generatedTranscript.language} (Whisper)`,
+      default: false,
+    }]
+  }, [lesson.subtitlePath, lesson.subtitles, generatedTranscript?.subtitleUrl, generatedTranscript?.language, generatedTranscript?.stale])
 
   return (
     <VideoPlayer
       key={lesson.id}
+      lessonId={lesson.id}
+      offlineLesson={{ id: lesson.id, title: lesson.title, course: courseTitle }}
       playerType={playerType}
       src={courseFileUrl(lesson.filePath)}
       poster={poster}
@@ -247,23 +263,17 @@ function LessonHeader({ lesson, lessonProgress, prevLesson, nextLesson, course, 
               <span>• Lesson {currentIndex + 1} of {totalLessons}</span>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={onChangeCover}><ImagePlus className="h-4 w-4" />Lesson cover</Button>
             {prevLesson && (
-              <Link className="hidden lg:inline-flex" href={`/watch/${prevLesson.id}?course=${course.slug}`}>
-                <Button variant="outline" size="sm" className="gap-1">
-                  <ChevronLeft className="h-4 w-4" />
-                  Previous
-                </Button>
-              </Link>
+              <Button asChild variant="outline" size="sm" className="hidden lg:inline-flex">
+                <Link href={`/watch/${prevLesson.id}?course=${course.slug}`}><ChevronLeft className="h-4 w-4" />Previous</Link>
+              </Button>
             )}
             {nextLesson && (
-              <Link className="hidden lg:inline-flex" href={`/watch/${nextLesson.id}?course=${course.slug}`}>
-                <Button variant="outline" size="sm" className="gap-1">
-                  Next
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </Link>
+              <Button asChild variant="outline" size="sm" className="hidden lg:inline-flex">
+                <Link href={`/watch/${nextLesson.id}?course=${course.slug}`}>Next<ChevronRight className="h-4 w-4" /></Link>
+              </Button>
             )}
           </div>
         </div>
@@ -289,6 +299,8 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
   const { lesson, course, prevLesson, nextLesson, currentIndex, totalLessons, videoPlayer: playerType } = initialData
   const isVideo = lesson.type === 'VIDEO'
   const isQuiz = lesson.type === 'QUIZ'
+  const isExercise = lesson.type === 'EXERCISE'
+  const transcriptState = useLessonTranscript(lesson.id, isVideo || lesson.type === 'AUDIO')
 
   const [lessonProgress, setLessonProgress] = useState(lesson.progress || {
     completed: false,
@@ -297,7 +309,6 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
   })
   const [currentTime, setCurrentTime] = useState(lesson.progress?.position || 0)
   const [bookmarkSeekRequest, setBookmarkSeekRequest] = useState<{ time: number; nonce: number } | null>(null)
-
   const [savingCompletion, setSavingCompletion] = useState(false)
   const [completionSaveFailed, setCompletionSaveFailed] = useState(false)
   const completionSaveRef = React.useRef<Promise<void> | null>(null)
@@ -305,6 +316,9 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
   activeLessonIdRef.current = lesson.id
 
   const currentModule = course.modules.find(m => m.id === lesson.moduleId) || null
+  const exerciseImportQuery = new URLSearchParams({ module: lesson.moduleId })
+  if (!isLessonActivity(lesson.type)) exerciseImportQuery.set('lesson', lesson.id)
+  const exerciseImportHref = `/course/${encodeURIComponent(course.slug)}/exercises/new?${exerciseImportQuery}`
 
   // Sync completion changes made through the course sidebar.
   useEffect(() => {
@@ -369,6 +383,7 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
 
   const videoPlayer = isVideo ? (
     <VideoContent
+      courseTitle={getCourseDisplayName(course)}
       playerType={playerType}
       lesson={lesson}
       lessonProgress={lessonProgress}
@@ -391,6 +406,7 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
       onTimeUpdate={setCurrentTime}
       seekRequest={bookmarkSeekRequest}
       poster={getLessonThumbnailUrl(lesson, course)}
+      generatedTranscript={transcriptState.transcript}
     />
   ) : null
 
@@ -403,7 +419,7 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
         moduleId={lesson.moduleId}
       />
     ) : (
-      <Card className="mx-auto w-full max-w-3xl border-border/60 bg-card/80">
+      <Card className="mx-auto w-full max-w-3xl border-border/60">
         <CardHeader>
           <CardTitle>Quiz unavailable</CardTitle>
         </CardHeader>
@@ -415,7 +431,7 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
     )
   ) : null
 
-  const nonVideoContent = !isVideo && !isQuiz ? (
+  const nonVideoContent = !isVideo && !isQuiz && !isExercise ? (
     <NonVideoContent lesson={lesson} />
   ) : null
 
@@ -427,9 +443,10 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
         {/* Main Video/Content Area */}
         <div className="flex-1 lg:w-3/4 min-w-0 min-h-0 flex flex-col relative">
           <div className="flex-1 min-h-0 relative">
-            <div className={isVideo ? 'w-full relative' : 'w-full aspect-video lg:aspect-auto lg:h-full relative p-4 lg:p-6'}>
+            <div className={isVideo ? 'w-full relative' : isExercise ? 'w-full p-4 lg:p-6' : 'w-full aspect-video lg:aspect-auto lg:h-full relative p-4 lg:p-6'}>
               {videoPlayer}
               {quizContent}
+              {isExercise && <ExercisePlayer key={lesson.id} lessonId={lesson.id} title={lesson.title} />}
               {nonVideoContent}
             </div>
           </div>
@@ -447,6 +464,8 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
           />
           
           <LessonMaterials key={lesson.id} contentPath={lesson.contentPath} resources={lesson.resources} />
+
+          <LessonNotebook key={`notebook-${lesson.id}`} lessonId={lesson.id} courseSlug={course.slug} />
 
           {/* Mobile Navigation Buttons */}
           <div className="lg:hidden p-4 border-t bg-card flex justify-between">
@@ -472,7 +491,7 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
         </div>
 
         {/* Mobile Sidebar - Below Video on Mobile */}
-        <div className="lg:hidden border-t bg-card/50">
+        <div className="lg:hidden border-t bg-card">
           <div className="p-4 border-b">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-lg flex items-center gap-2">
@@ -483,12 +502,8 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
                 {course.stats.percentage}% complete
               </span>
             </div>
-            <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
-              <div 
-                className="h-full bg-primary transition-all" 
-                style={{ width: `${course.stats.percentage}%` }} 
-              />
-            </div>
+            <Progress value={course.stats.percentage} className="h-1.5" aria-label="Course progress" />
+            <Link href={exerciseImportHref} className="mt-3 inline-block text-sm font-medium text-primary hover:underline">Create exercise from PDF</Link>
           </div>
           {isVideo && currentModule && (
             <div className="shrink-0 border-b border-primary/30 bg-primary/10 px-4 py-3">
@@ -505,7 +520,6 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
               courseSlug={course.slug}
               courseName={getCourseDisplayName(course)}
               courseThumbnail={course.thumbnail}
-              defaultOpenModuleId={lesson.moduleId}
             />
             {isVideo && (
               <LessonBookmarks
@@ -521,7 +535,7 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
         </div>
 
         {/* Sidebar - Desktop */}
-        <aside className="hidden lg:flex lg:w-1/4 border-l bg-card/50 flex-col h-[calc(100vh-4rem)] min-h-0 overscroll-y-contain">
+        <aside className="hidden lg:flex lg:w-1/4 border-l bg-card flex-col h-[calc(100vh-4rem)] min-h-0 overscroll-y-contain">
           <div className="p-4 border-b shrink-0">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-lg flex items-center gap-2">
@@ -532,12 +546,8 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
                 {course.stats.percentage}% complete
               </span>
             </div>
-            <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
-              <div 
-                className="h-full bg-primary transition-all" 
-                style={{ width: `${course.stats.percentage}%` }} 
-              />
-            </div>
+            <Progress value={course.stats.percentage} className="h-1.5" aria-label="Course progress" />
+            <Link href={exerciseImportHref} className="mt-3 inline-block text-sm font-medium text-primary hover:underline">Create exercise from PDF</Link>
           </div>
           {isVideo && currentModule && (
             <div className="shrink-0 border-b border-primary/30 bg-primary/10 px-4 py-3">
@@ -554,7 +564,6 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
               courseSlug={course.slug}
               courseName={getCourseDisplayName(course)}
               courseThumbnail={course.thumbnail}
-              defaultOpenModuleId={lesson.moduleId}
             />
             {isVideo && (
               <LessonBookmarks
@@ -569,6 +578,7 @@ export function WatchPageClient({ initialData }: WatchPageClientProps) {
           </div>
         </aside>
       </main>
+      {(isVideo || lesson.type === 'AUDIO') && <LessonTranscript key={lesson.id} {...transcriptState} />}
       <CoverEditor key={lesson.id} course={course} lesson={lesson} initialTime={coverTime} open={coverEditorOpen} onOpenChange={setCoverEditorOpen} onSaved={() => router.refresh()} />
     </div>
   )

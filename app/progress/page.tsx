@@ -227,7 +227,7 @@ export default function ProgressPage() {
   return (
     <main className="min-h-screen bg-background text-foreground">
       <div className="container mx-auto px-4 py-8 sm:py-10 max-w-7xl">
-        <section className="glass-card rounded-2xl p-6 sm:p-8 mb-6">
+        <section className="rounded-lg border bg-card p-6 sm:p-8 mb-6">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
             <div className="max-w-3xl">
               <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -245,10 +245,10 @@ export default function ProgressPage() {
                 </Badge>
               </div>
 
-              <h1 className="text-3xl sm:text-5xl font-bold tracking-tight mb-3 text-gradient-primary">
+              <h1 className="text-2xl font-semibold tracking-tight mb-3 text-foreground">
                 OfflineAcademy Progress
               </h1>
-              <p className="text-base sm:text-lg text-muted-foreground max-w-2xl">
+              <p className="text-sm text-muted-foreground max-w-2xl">
                 A private status board for the app’s live features, roadmap, and future ideas.
                 This page is intentionally not linked from the dashboard — it’s an internal route
                 you can visit directly at <code className="bg-muted px-1.5 py-0.5 rounded">/progress</code>.
@@ -263,7 +263,7 @@ export default function ProgressPage() {
               </div>
             </div>
 
-            <Card className="w-full lg:w-[360px] glass-card-elevated">
+            <Card className="w-full lg:w-[360px]">
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-lg">
                   <Gauge className="h-5 w-5 text-primary" />
@@ -276,14 +276,14 @@ export default function ProgressPage() {
                     <span className="text-muted-foreground">Live core complete</span>
                     <span className="font-semibold text-primary">{currentCompletion}%</span>
                   </div>
-                  <Progress value={currentCompletion} className="h-3 gradient-progress" />
+                  <Progress value={currentCompletion} className="h-3" />
                 </div>
                 <div className="grid grid-cols-2 gap-3 text-sm">
-                  <div className="rounded-xl border border-white/5 bg-secondary/30 p-3">
+                  <div className="rounded-lg border border-border bg-secondary/30 p-3">
                     <div className="text-muted-foreground">Live feature groups</div>
                     <div className="text-2xl font-bold mt-1">{liveGroups.length}</div>
                   </div>
-                  <div className="rounded-xl border border-white/5 bg-secondary/30 p-3">
+                  <div className="rounded-lg border border-border bg-secondary/30 p-3">
                     <div className="text-muted-foreground">Roadmap phases</div>
                     <div className="text-2xl font-bold mt-1">{roadmapPhases.length}</div>
                   </div>
@@ -294,7 +294,7 @@ export default function ProgressPage() {
         </section>
 
         <section className="grid gap-6 lg:grid-cols-2">
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-xl">
                 <CheckCircle2 className="h-5 w-5 text-primary" />
@@ -305,7 +305,7 @@ export default function ProgressPage() {
               {liveGroups.map((group) => {
                 const Icon = group.icon
                 return (
-                  <div key={group.title} className="rounded-xl border border-white/5 bg-secondary/30 p-4">
+                  <div key={group.title} className="rounded-lg border border-border bg-secondary/30 p-4">
                     <div className="flex items-start justify-between gap-3 mb-3">
                       <div className="flex items-center gap-2">
                         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/15 text-primary">
@@ -318,7 +318,7 @@ export default function ProgressPage() {
                       </div>
                       <Badge variant="secondary">{group.completion}%</Badge>
                     </div>
-                    <Progress value={group.completion} className="h-2 gradient-progress" />
+                    <Progress value={group.completion} className="h-2" />
                     <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
                       {group.items.map((item) => (
                         <li key={item} className="flex gap-2">
@@ -333,16 +333,16 @@ export default function ProgressPage() {
             </CardContent>
           </Card>
 
-          <Card className="glass-card-elevated">
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-xl">
-                <Layers className="h-5 w-5 text-accent" />
+                <Layers className="h-5 w-5 text-muted-foreground" />
                 Roadmap Phases
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               {roadmapPhases.map((phase) => (
-                <div key={phase.title} className="rounded-xl border border-white/5 bg-secondary/30 p-4">
+                <div key={phase.title} className="rounded-lg border border-border bg-secondary/30 p-4">
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div>
                       <div className="text-xs uppercase tracking-[0.22em] text-muted-foreground">{phase.phase}</div>
@@ -350,14 +350,14 @@ export default function ProgressPage() {
                     </div>
                     <Badge variant="outline">{phase.completion}%</Badge>
                   </div>
-                  <Progress value={phase.completion} className="h-2 gradient-progress-accent" />
+                  <Progress value={phase.completion} className="h-2" />
                   <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
                     {phase.items.map((item) => (
                       <li key={item.label} className="flex gap-2">
                         {item.done ? (
                           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                         ) : (
-                          <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+                          <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                         )}
                         <span className={item.done ? 'text-foreground' : ''}>{item.label}</span>
                       </li>
@@ -370,7 +370,7 @@ export default function ProgressPage() {
         </section>
 
         <section className="mt-6 grid gap-6 lg:grid-cols-2">
-          <Card className="glass-card">
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-xl">
                 <Tag className="h-5 w-5 text-primary" />
@@ -381,9 +381,9 @@ export default function ProgressPage() {
               {futureIdeas.map((idea) => {
                 const Icon = idea.icon
                 return (
-                  <div key={idea.title} className="rounded-xl border border-white/5 bg-secondary/25 p-4">
+                  <div key={idea.title} className="rounded-lg border border-border bg-secondary/25 p-4">
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/15 text-accent">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/15 text-muted-foreground">
                         <Icon className="h-5 w-5" />
                       </span>
                       <h3 className="font-semibold">{idea.title}</h3>
@@ -395,7 +395,7 @@ export default function ProgressPage() {
             </CardContent>
           </Card>
 
-          <Card className="glass-card">
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-xl">
                 <BookOpen className="h-5 w-5 text-primary" />

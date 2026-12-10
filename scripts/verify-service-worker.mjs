@@ -43,10 +43,10 @@ function createWorker(fetchResponse) {
   return {
     requests, storedResponses, stores,
     get claimed() { return claimed },
-    fetch(path, method = 'GET') {
+    fetch(path, method = 'GET', headers = {}) {
       let response
       handlers.get('fetch')({
-        request: new Request(origin + path, { method }),
+        request: new Request(origin + path, { method, headers }),
         respondWith: value => { response = value },
       })
       return response
@@ -114,6 +114,34 @@ test('activation clears obsolete app caches and takes control of open pages', as
 test('non-API mutations bypass the cache', () => {
   const worker = createWorker(() => new Response('mutation'))
   assert.equal(worker.fetch('/action', 'POST'), undefined)
+  assert.equal(worker.requests.length, 0)
+  assert.equal(worker.storedResponses.size, 0)
+})
+
+test('video, subtitle and image files bypass the service worker entirely', () => {
+  const worker = createWorker(() => { throw new Error('Media must use the browser network stack') })
+  for (const path of ['/api/files/course/video.mp4', '/api/files/course/subtitle.srt', '/api/files/course/cover.png']) {
+    assert.equal(worker.fetch(path), undefined)
+  }
+  assert.equal(worker.requests.length, 0)
+  assert.equal(worker.storedResponses.size, 0)
+})
+
+test('range requests bypass both the API fallback and offline cache', () => {
+  const worker = createWorker(() => { throw new Error('Range requests must be passed through') })
+  assert.equal(worker.fetch('/api/files/course/video.mp4', 'GET', { Range: 'bytes=0-1' }), undefined)
+  assert.equal(worker.fetch('/media/lesson.mp4', 'GET', { Range: 'bytes=-1024' }), undefined)
+  assert.equal(worker.requests.length, 0)
+})
+
+test('lesson uploads retain native browser progress without a worker fetch', () => {
+  const worker = createWorker(() => { throw new Error('Uploads must use the browser network stack') })
+  for (const [path, method] of [
+    ['/api/courses/course/lessons?fileName=lecture.mp4', 'POST'],
+    ['/api/courses/course/lessons/uploads', 'POST'],
+    ['/api/courses/course/lessons/uploads/session?offset=8388608', 'PUT'],
+    ['/api/courses/course/lessons/uploads/session', 'DELETE'],
+  ]) assert.equal(worker.fetch(path, method), undefined)
   assert.equal(worker.requests.length, 0)
   assert.equal(worker.storedResponses.size, 0)
 })

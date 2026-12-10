@@ -71,8 +71,10 @@ async function main() {
     } })
     await prisma.progress.create({ data: { courseId: legacyCourse.id, moduleId: legacyModule.id, lessonId: legacyVideo.id, position: 50, completed: true, lastWatched: new Date('2020-01-01') } })
     const legacyBookmark = await prisma.bookmark.create({ data: { courseId: legacyCourse.id, moduleId: legacyModule.id, lessonId: legacyVideo.id, position: 20, note: 'Before migration' } })
+    await prisma.lessonNote.create({ data: { lessonId: legacyVideo.id, content: 'Original lesson note' } })
 
-    const scan = await scanCoursesDirectory({ autoFetchQuizzes: false })
+    // These byte fixtures exercise discovery/streaming rather than real video decoding.
+    const scan = await scanCoursesDirectory({ skipVideoMetadata: true, autoFetchQuizzes: false })
     assert.deepEqual(scan.errors, [])
     assert.equal(scan.coursesCreated, 3)
     assert.equal(scan.lessonsCreated, 6)
@@ -82,6 +84,7 @@ async function main() {
     assert.equal(exported.displayName, 'French A2')
     assert.deepEqual(exported.modules.map(module => module.name), ['Getting started', 'La vie'])
     assert.equal(exported.modules[0].lessons[0].id, legacyVideo.id, 'Moving a lesson must preserve its URL and history')
+    assert.equal((await prisma.lessonNote.findUniqueOrThrow({ where: { lessonId: legacyVideo.id } })).content, 'Original lesson note')
     assert.equal((await prisma.bookmark.findUniqueOrThrow({ where: { id: legacyBookmark.id } })).moduleId, exported.modules[0].id)
     assert.equal(await prisma.module.count({ where: { id: legacyModule.id } }), 0)
     const nested = exported.modules[1].lessons[0]
@@ -108,7 +111,26 @@ async function main() {
     } })
     await prisma.progress.create({ data: { courseId: exported.id, moduleId: duplicateModule.id, lessonId: duplicate.id, position: 80, completed: false } })
     const duplicateBookmark = await prisma.bookmark.create({ data: { courseId: exported.id, moduleId: duplicateModule.id, lessonId: duplicate.id, position: 60, note: 'After migration' } })
-    const rescan = await scanCoursesDirectory({ autoFetchQuizzes: false })
+    await prisma.lessonNote.create({ data: { lessonId: duplicate.id, content: 'Note from duplicate import' } })
+    const duplicatePdf = await prisma.lessonAttachment.create({ data: {
+      lessonId: duplicate.id, title: 'Personal notes.pdf', data: Buffer.from('%PDF-1.4\nnotes'), size: 14,
+    } })
+    await prisma.lessonNote.create({ data: { lessonId: nested.id, content: 'Nested lesson note' } })
+    const nestedPdf = await prisma.lessonAttachment.create({ data: {
+      lessonId: nested.id, title: 'Exercises.pdf', data: Buffer.from('%PDF-1.4\nexercises'), size: 18,
+    } })
+    // Old auxiliary pages must be retained if users attached personal materials.
+    const shadowWithNote = await prisma.lesson.create({ data: {
+      moduleId: nested.moduleId, title: 'Legacy lesson metadata', slug: 'legacy-metadata-note', fileName: 'lesson.json',
+      filePath: relative(root, join(lesson, 'lesson.json')), mimeType: 'application/json', type: 'JSON',
+      note: { create: { content: 'Keep my metadata note' } },
+    } })
+    const shadowWithPdf = await prisma.lesson.create({ data: {
+      moduleId: nested.moduleId, title: 'Legacy lesson page', slug: 'legacy-html-pdf', fileName: 'index.html',
+      filePath: nested.contentPath!, mimeType: 'text/html', type: 'HTML',
+      attachments: { create: { title: 'Saved.pdf', data: Buffer.from('%PDF-1.4\nsaved'), size: 14 } },
+    } })
+    const rescan = await scanCoursesDirectory({ skipVideoMetadata: true, autoFetchQuizzes: false })
     assert.deepEqual(rescan.errors, [])
     assert.equal(rescan.lessonsCreated, 0)
     assert.equal(await prisma.lesson.count({ where: { filePath: legacyVideo.filePath } }), 1)
@@ -116,6 +138,13 @@ async function main() {
     assert.equal(migratedProgress.position, 80)
     assert.equal(migratedProgress.completed, true)
     assert.equal((await prisma.bookmark.findUniqueOrThrow({ where: { id: duplicateBookmark.id } })).lessonId, legacyVideo.id)
+    const mergedNote = await prisma.lessonNote.findUniqueOrThrow({ where: { lessonId: legacyVideo.id } })
+    assert.equal(mergedNote.content, 'Original lesson note\n\n---\n\nNote from duplicate import', 'Duplicate reconciliation must keep both personal notes')
+    assert.equal((await prisma.lessonAttachment.findUniqueOrThrow({ where: { id: duplicatePdf.id } })).lessonId, legacyVideo.id, 'Duplicate PDFs must move to the retained lesson')
+    assert.equal((await prisma.lessonNote.findUniqueOrThrow({ where: { lessonId: nested.id } })).content, 'Nested lesson note')
+    assert.equal((await prisma.lessonAttachment.findUniqueOrThrow({ where: { id: nestedPdf.id } })).data.toString(), '%PDF-1.4\nexercises')
+    assert.equal((await prisma.lessonNote.findUniqueOrThrow({ where: { lessonId: shadowWithNote.id } })).content, 'Keep my metadata note')
+    assert.equal(await prisma.lessonAttachment.count({ where: { lessonId: shadowWithPdf.id } }), 1, 'Auxiliary retirement must preserve attached PDFs')
     const updated = await prisma.lesson.findUniqueOrThrow({ where: { id: nested.id }, include: { progress: true, bookmarks: true, resources: true } })
     assert.equal(updated.title, 'Updated title')
     assert.equal(updated.progress[0].position, 123)
@@ -149,7 +178,7 @@ async function main() {
     assert.equal((await request('../' + outside.split('/').pop() + '/secret.txt')).status, 403)
     assert.equal((await request('Exported Course/escape/secret.txt')).status, 403)
     await rm(outside, { recursive: true })
-    console.log('Passed: flat/nested/root courses, metadata, ordering, duplicate IDs, empty folders, subtitles, resource updates, stable progress/bookmarks, Unicode URLs/downloads, ranges and file boundaries.')
+    console.log('Passed: flat/nested/root courses, metadata, ordering, duplicate IDs, empty folders, subtitles, resource updates, stable progress/bookmarks/notes/PDFs, auxiliary lesson preservation, Unicode URLs/downloads, ranges and file boundaries.')
 
     if (process.env.PREVIEW_COURSE) {
       const preview = await discoverCourseLayout(process.env.PREVIEW_COURSE)

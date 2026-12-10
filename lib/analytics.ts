@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import type { LessonActivity } from '@/lib/activity-heatmap'
 
 export interface AnalyticsData {
   totalCourses: number
@@ -17,6 +18,7 @@ export interface AnalyticsData {
   completedByType: Record<string, number>
   completionRate: number
   lessonCompletionRate: number
+  lessonActivity: LessonActivity[]
 }
 
 export async function getAnalyticsData(): Promise<AnalyticsData> {
@@ -25,10 +27,11 @@ export async function getAnalyticsData(): Promise<AnalyticsData> {
       userId: 'local-user',
       course: { hidden: false },
     },
+    include: { lesson: { select: { type: true } } },
   })
 
   const completedLessons = allProgress.filter(p => p.lessonId && p.completed)
-  const inProgressLessons = allProgress.filter(p => p.lessonId && !p.completed && p.position > 0)
+  const inProgressLessons = allProgress.filter(p => p.lessonId && !p.completed && (p.position > 0 || p.lesson?.type === 'EXERCISE'))
   const notStartedCount = await prisma.lesson.count({
     where: {
       module: { course: { hidden: false } },
@@ -97,5 +100,8 @@ export async function getAnalyticsData(): Promise<AnalyticsData> {
     completedByType,
     completionRate: totalCourses > 0 ? Math.round((completedCourses / totalCourses) * 100) : 0,
     lessonCompletionRate: totalLessons > 0 ? Math.round((completedLessons.length / totalLessons) * 100) : 0,
+    lessonActivity: allProgress
+      .filter(p => p.lessonId !== null)
+      .map(p => ({ lastWatched: p.lastWatched.toISOString(), completed: p.completed })),
   }
 }

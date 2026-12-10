@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Loader2, Save, FolderOpen, Eye, EyeOff, Key, Film } from 'lucide-react'
 import { Header } from '@/components/Header'
+import { ChatGPTSettings } from '@/components/ChatGPTSettings'
 import { getVideoPlayerType, type VideoPlayerType } from '@/lib/video-player-settings'
 
 const DEFAULT_QUIZ_API_SOURCE = 'quizapi'
@@ -98,14 +99,12 @@ export default function SettingsPage() {
     <div className="min-h-screen bg-background">
       <Header />
       <main className="container mx-auto px-4 py-8 max-w-2xl">
-        <div className="text-center mb-8">
-          <div className="mx-auto mb-4 p-3 bg-primary/10 rounded-full w-fit">
-            <FolderOpen className="h-8 w-8 text-primary" />
-          </div>
-          <h1 className="text-3xl font-bold mb-2">Settings</h1>
-          <p className="text-muted-foreground">Configure your OfflineAcademy preferences</p>
+        <div className="mb-8">
+          <h1 className="text-2xl font-semibold tracking-tight mb-2">Settings</h1>
+          <p className="text-muted-foreground">Manage your course library and playback settings.</p>
         </div>
 
+        <ChatGPTSettings />
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -155,13 +154,14 @@ export default function SettingsPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="custom">OfflineAcademy player (current)</SelectItem>
+                      <SelectItem value="custom">OfflineAcademy player</SelectItem>
+                      <SelectItem value="videojs">Video.js</SelectItem>
                       <SelectItem value="native">Browser default player</SelectItem>
                     </SelectContent>
                   </Select>
                   <p id="videoPlayerDescription" className="text-xs text-muted-foreground">
-                    Choose OfflineAcademy controls or your browser’s built-in video controls.
-                    Progress, subtitles, and bookmarks work with both. Applies when you next open a lesson.
+                    Applies when you next open a lesson. In Video.js and the OfflineAcademy player,
+                    press → to skip 5 seconds or hold Space for 2× playback.
                   </p>
                 </div>
               </div>

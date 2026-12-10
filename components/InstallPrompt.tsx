@@ -70,8 +70,8 @@ export function InstallPrompt({ onDismiss, onInstall }: InstallPromptProps) {
 
   if (showIOSInstructions) {
     return (
-      <div className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-6 sm:right-6 sm:max-w-md z-50 animate-slide-up">
-        <div className="glass-card-elevated rounded-xl p-4 shadow-xl border border-white/10">
+      <div className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-6 sm:right-6 sm:max-w-md z-50">
+        <div className="rounded-lg border bg-card p-4 shadow-md border-border">
           <div className="flex items-start gap-3">
             <div className="flex-shrink-0 w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center">
               <Smartphone className="h-5 w-5 text-primary" />
@@ -86,7 +86,7 @@ export function InstallPrompt({ onDismiss, onInstall }: InstallPromptProps) {
                 <Button variant="outline" size="sm" onClick={() => setShowIOSInstructions(false)}>
                   Got it
                 </Button>
-                <Button variant="ghost" size="sm" onClick={handleDismiss}>
+                <Button variant="ghost" size="sm" onClick={handleDismiss} aria-label="Dismiss install prompt">
                   <X className="h-4 w-4" />
                 </Button>
               </div>
@@ -98,8 +98,8 @@ export function InstallPrompt({ onDismiss, onInstall }: InstallPromptProps) {
   }
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-6 sm:right-6 sm:max-w-md z-50 animate-slide-up">
-      <div className="glass-card-elevated rounded-xl p-4 shadow-xl border border-white/10">
+    <div className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-6 sm:right-6 sm:max-w-md z-50">
+      <div className="rounded-lg border bg-card p-4 shadow-md border-border">
         <div className="flex items-start gap-3">
           <div className="flex-shrink-0 w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center">
             <Download className="h-5 w-5 text-primary" />
@@ -114,7 +114,7 @@ export function InstallPrompt({ onDismiss, onInstall }: InstallPromptProps) {
                 <Download className="h-4 w-4" />
                 Install
               </Button>
-              <Button variant="ghost" size="sm" onClick={handleDismiss}>
+              <Button variant="ghost" size="sm" onClick={handleDismiss} aria-label="Dismiss install prompt">
                 <X className="h-4 w-4" />
               </Button>
             </div>

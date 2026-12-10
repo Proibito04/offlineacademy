@@ -1,9 +1,9 @@
 import { notFound } from 'next/navigation'
 import { prisma } from '@/lib/prisma'
 import { WatchPageClient } from './WatchPageClient'
-import { ensureModuleQuizCache } from '@/lib/quiz'
-import { join } from 'path'
+import { ensureLessonQuizCache } from '@/lib/quiz'
 import { getVideoPlayerType } from '@/lib/video-player-settings'
+import { groupCourseLessons } from '@/lib/course-lesson-groups'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,20 +56,16 @@ export default async function WatchPage({ params, searchParams }: WatchPageProps
       ? 'the-trivia-api'
       : 'quizapi'
     const quizCacheResult = lesson.type === 'QUIZ'
-      ? await ensureModuleQuizCache({
-          modulePath: join(course.path, lesson.module.directory ?? lesson.module.name),
-          topic: lesson.module.name,
-          source: quizSource,
-        })
+      ? await ensureLessonQuizCache({ ...lesson, module: { ...lesson.module, course } }, { source: quizSource })
       : null
 
     // Fetch modules with lessons and progress
     const modules = await prisma.module.findMany({
       where: { courseId: course.id },
-      orderBy: { order: 'asc' },
+      orderBy: [{ order: 'asc' }, { id: 'asc' }],
       include: {
         lessons: {
-          orderBy: { order: 'asc' },
+          orderBy: [{ order: 'asc' }, { id: 'asc' }],
           include: {
             progress: {
               where: { userId: 'local-user' },
@@ -85,7 +81,9 @@ export default async function WatchPage({ params, searchParams }: WatchPageProps
     })
 
     // Calculate all lessons
-    const allLessons = modules.flatMap(m => m.lessons)
+    const allLessons = groupCourseLessons(modules).flatMap(module =>
+      module.lessonGroups.flatMap(({ lesson, activities }) => [lesson, ...activities])
+    )
     const currentIndex = allLessons.findIndex(l => l.id === lessonId)
     const prevLesson = currentIndex > 0 
       ? { id: allLessons[currentIndex - 1].id, courseSlug: course.slug }
